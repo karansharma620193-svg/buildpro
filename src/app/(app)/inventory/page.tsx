@@ -1,0 +1,205 @@
+import Link from 'next/link';
+import { ActionForm, DeleteButton } from '@/components/forms';
+import { Badge, Card, Empty, Field, FilterBar, PageHeader, Pill, SelectField } from '@/components/ui';
+import { PurchaseFields } from '@/components/RateCalc';
+import { deleteMove, purchaseStock, recordMove, siteReturn } from '@/lib/actions/inventory';
+import { find } from '@/lib/db';
+import { materialList, projectOptions, stockBalances, vendorOptions } from '@/lib/queries';
+import { amt, fmtDate, qtyFmt, r2, today } from '@/lib/utils';
+
+export const metadata = { title: 'Material Inventory' };
+
+const TYPE_LABEL: Record<string, [string, 'green' | 'blue' | 'amber' | 'red' | 'slate']> = {
+  RECEIPT: ['Purchase / stock-in', 'green'], ISSUE_OUT: ['Issued out', 'blue'], ISSUE_IN: ['Issued in', 'blue'],
+  CONSUMED: ['Consumed', 'amber'], RETURN_OUT: ['Returned to store', 'slate'], RETURN_IN: ['Returned in', 'slate'],
+  SITE_RET_OUT: ['Site return out', 'red'], SITE_RET_IN: ['Site return in', 'blue'],
+};
+
+export default async function InventoryPage({ searchParams }: { searchParams: Promise<{ project?: string; material?: string; from?: string; to?: string }> }) {
+  const sp = await searchParams;
+  const projectId = sp.project ? Number(sp.project) : null;
+  const materialId = sp.material ? Number(sp.material) : null;
+  const from = /^\d{4}-\d{2}-\d{2}$/.test(sp.from ?? '') ? sp.from! : '';
+  const to = /^\d{4}-\d{2}-\d{2}$/.test(sp.to ?? '') ? sp.to! : '';
+  const [mats, projects, vendors, bal, allMoves, docs] = await Promise.all([
+    materialList(), projectOptions(), vendorOptions(), stockBalances(), find<any>('stock_moves'), find<any>('documents', { ref_type: 'stock_move' }),
+  ]);
+  const matMap = new Map(mats.map((m) => [m.id, m]));
+  const projMap = new Map(projects.map((p) => [p.id, p]));
+  const sites = projects.filter((p) => bal.some((b) => b.project_id === p.id && b.qty > 0) || p.id === projectId);
+  const loc = (id: number | null) => (id ? projMap.get(id)?.code ?? '—' : 'Central store');
+
+  const inRange = (m: any) => (!from || m.move_date >= from) && (!to || m.move_date <= to);
+  const view = allMoves.filter((m) => (!projectId || m.project_id === projectId) && (!materialId || m.material_id === materialId) && inRange(m))
+    .map((m) => ({ ...m, material: matMap.get(m.material_id)?.name, unit: matMap.get(m.material_id)?.unit, docs: docs.filter((d) => d.ref_id === m.id) }));
+  const newest = (a: any, b: any) => b.move_date.localeCompare(a.move_date) || b.id - a.id;
+
+  // 1 · purchases / stock-in
+  const purchases = view.filter((m) => m.type === 'RECEIPT').sort(newest).slice(0, 100);
+  // 2 · site-to-site returns (show the sending side once)
+  const returns = view.filter((m) => m.type === 'SITE_RET_OUT').sort(newest).slice(0, 100);
+  // 3 · daily consumption
+  const consumed = view.filter((m) => m.type === 'CONSUMED').sort(newest).slice(0, 200);
+  const dayTotals = new Map<string, number>();
+  for (const m of consumed) dayTotals.set(m.move_date, r2((dayTotals.get(m.move_date) ?? 0) + Math.abs(m.qty) * m.rate));
+
+  // 4 · stock / ledger
+  const qty = (m: number, p: number | null) => bal.find((b) => b.material_id === m && b.project_id === p)?.qty ?? 0;
+  const totalValue = bal.filter((b) => b.qty > 0).reduce((s, b) => s + b.value, 0);
+  let ledger: any[] = [];
+  if (materialId) {
+    const rows = allMoves.filter((m) => m.material_id === materialId && (!projectId || m.project_id === projectId)).sort((a, b) => a.move_date.localeCompare(b.move_date) || a.id - b.id);
+    let run = 0;
+    ledger = rows.map((m) => { run = r2(run + m.qty); return { ...m, running: run }; }).filter(inRange).reverse();
+  }
+
+  const siteOpts = projects.map((p) => ({ value: p.id, label: `${p.code} · ${p.name}` }));
+  const matOpts = mats.map((m) => ({ value: m.id, label: `${m.name} (${m.unit})` }));
+  const Sec = ({ n, title }: { n: number; title: string }) => <span><span className="mr-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-500 text-xs font-bold text-slate-950">{n}</span>{title}</span>;
+
+  return (
+    <>
+      <PageHeader title="Material Inventory" subtitle={`Stock value on hand ${amt(totalValue)} · moving-average valuation`}
+        actions={<Link href="/inventory/materials" className="btn-ghost">Manage materials</Link>} />
+      <div className="mb-4 flex flex-wrap gap-2 text-sm">
+        <a href="#stock-in" className="btn-ghost">1 · Purchase / Stock-In</a><a href="#site-return" className="btn-ghost">2 · Site-to-Site Return</a>
+        <a href="#consumption" className="btn-ghost">3 · Daily Consumption</a><a href="#ledger" className="btn-ghost">4 · Stock / Ledger Summary</a>
+      </div>
+      <FilterBar reset="/inventory">
+        <SelectField label="Site" name="project" placeholder="All sites" defaultValue={projectId ?? ''} options={siteOpts} />
+        <SelectField label="Material" name="material" placeholder="All materials" defaultValue={materialId ?? ''} options={matOpts} />
+        <Field label="From" name="from" type="date" defaultValue={from} />
+        <Field label="To" name="to" type="date" defaultValue={to} />
+      </FilterBar>
+
+      {/* 1 */}
+      <section id="stock-in" className="scroll-mt-4">
+        <Card title={<Sec n={1} title="Purchase / Stock-In" />} className="mb-6">
+          <ActionForm action={purchaseStock} submitLabel="Record purchase" resetOnSuccess>
+            <PurchaseFields materials={mats} projects={projects} vendors={vendors.map((v) => v.name)} today={today()} defaultProject={projectId ?? undefined} />
+            <p className="mt-3 text-xs text-slate-400">Total = quantity × rate + GST. You can type the total and the rate is worked out. Stock bought on a vendor bill is received automatically.</p>
+          </ActionForm>
+        </Card>
+        <Card title="Purchase / stock-in table" className="mb-8" pad={false}>
+          {purchases.length === 0 ? <Empty>No purchases recorded.</Empty> : (
+            <div className="overflow-x-auto"><table className="tbl">
+              <thead><tr><th>Date</th><th>Material</th><th>Received at</th><th className="num">Qty</th><th className="num">Rate</th><th className="num">Total amount</th><th>Vendor / note</th><th /></tr></thead>
+              <tbody>{purchases.map((m) => (
+                <tr key={m.id}><td className="whitespace-nowrap">{fmtDate(m.move_date)}</td><td className="font-medium">{m.material}</td><td>{loc(m.project_id)}</td>
+                  <td className="num">{qtyFmt(m.qty)} {m.unit}</td><td className="num">{amt(m.rate)}</td><td className="num">{amt(m.total_amount ?? m.qty * m.rate)}</td>
+                  <td className="max-w-56 text-slate-500">{m.vendor_name && <span className="font-medium text-slate-700">{m.vendor_name} </span>}{m.note}{m.docs.map((d: any) => <a key={d.id} href={`/api/files/${d.id}`} target="_blank" className="link ml-2 text-xs">{d.kind === 'GST_BILL' ? 'GST bill' : 'Challan'}</a>)}</td>
+                  <td className="text-right">{m.ref_type !== 'bill' && <DeleteButton action={deleteMove} id={m.id} />}</td></tr>
+              ))}</tbody></table></div>
+          )}
+        </Card>
+        <Card title="Issue store → site / return site → store" className="mb-8">
+          <ActionForm action={recordMove} submitLabel="Record" resetOnSuccess>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+              <SelectField label="Type" name="type" required options={[{ value: 'ISSUE', label: 'Issue store → site' }, { value: 'RETURN', label: 'Return site → store' }]} />
+              <SelectField label="Material" name="material_id" required placeholder="— Select —" options={matOpts} className="lg:col-span-2" />
+              <SelectField label="Site" name="project_id" required placeholder="— Select —" defaultValue={projectId ?? ''} options={siteOpts} className="lg:col-span-2" />
+              <Field label="Date" name="move_date" type="date" required defaultValue={today()} />
+              <Field label="Quantity" name="qty" type="number" min={0} required />
+              <Field label="Note" name="note" className="lg:col-span-4" placeholder="Challan no., vehicle, remarks…" />
+            </div>
+          </ActionForm>
+        </Card>
+      </section>
+
+      {/* 2 */}
+      <section id="site-return" className="scroll-mt-4">
+        <Card title={<Sec n={2} title="Site-to-Site Purchase Return" />} className="mb-6">
+          <ActionForm action={siteReturn} submitLabel="Record return" resetOnSuccess>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+              <Field label="Date" name="move_date" type="date" required defaultValue={today()} />
+              <SelectField label="Material" name="material_id" required placeholder="— Select —" options={matOpts} className="lg:col-span-2" />
+              <SelectField label="From site (returning)" name="from_project_id" required placeholder="— Select —" options={siteOpts} className="lg:col-span-2" />
+              <SelectField label="To site (receiving)" name="to_project_id" required placeholder="— Select —" options={siteOpts} />
+              <Field label="Quantity" name="qty" type="number" min={0} step="any" required />
+              <Field label="Vendor (if bought from)" name="vendor_name" className="lg:col-span-2" />
+              <Field label="Reason / remarks" name="note" className="lg:col-span-3" />
+            </div>
+            <p className="mt-3 text-xs text-slate-400">Stock is reduced at the returning site and added at the receiving site, valued at the returning site's average rate.</p>
+          </ActionForm>
+        </Card>
+        <Card title="Site-to-site purchase return table" className="mb-8" pad={false}>
+          {returns.length === 0 ? <Empty>No site-to-site returns recorded.</Empty> : (
+            <div className="overflow-x-auto"><table className="tbl">
+              <thead><tr><th>Date</th><th>Material</th><th>From site</th><th>To site</th><th className="num">Qty</th><th className="num">Rate</th><th className="num">Amount</th><th>Vendor / reason</th><th /></tr></thead>
+              <tbody>{returns.map((m) => (
+                <tr key={m.id}><td className="whitespace-nowrap">{fmtDate(m.move_date)}</td><td className="font-medium">{m.material}</td><td>{loc(m.project_id)}</td><td>{loc(m.counter_project_id)}</td>
+                  <td className="num">{qtyFmt(-m.qty)} {m.unit}</td><td className="num">{amt(m.rate)}</td><td className="num">{amt(m.total_amount)}</td>
+                  <td className="text-slate-500">{m.vendor_name && <span className="font-medium text-slate-700">{m.vendor_name} </span>}{m.note}</td>
+                  <td className="text-right"><DeleteButton action={deleteMove} id={m.id} message="Delete this return (both sides)?" /></td></tr>
+              ))}</tbody></table></div>
+          )}
+        </Card>
+      </section>
+
+      {/* 3 */}
+      <section id="consumption" className="scroll-mt-4">
+        <Card title={<Sec n={3} title="Daily Consumption" />} className="mb-6">
+          <ActionForm action={recordMove} submitLabel="Record consumption" resetOnSuccess>
+            <input type="hidden" name="type" value="CONSUME" />
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+              <Field label="Date" name="move_date" type="date" required defaultValue={today()} />
+              <SelectField label="Site" name="project_id" required placeholder="— Select —" defaultValue={projectId ?? ''} options={siteOpts} className="lg:col-span-2" />
+              <SelectField label="Material" name="material_id" required placeholder="— Select —" options={matOpts} className="lg:col-span-2" />
+              <Field label="Quantity used" name="qty" type="number" min={0} step="any" required />
+              <Field label="Work / remarks" name="note" className="lg:col-span-6" placeholder="e.g. slab casting, first floor" />
+            </div>
+          </ActionForm>
+        </Card>
+        <Card title="Daily consumption table" className="mb-8" pad={false}>
+          {consumed.length === 0 ? <Empty>No consumption recorded.</Empty> : (
+            <div className="overflow-x-auto"><table className="tbl">
+              <thead><tr><th>Date</th><th>Site</th><th>Material</th><th className="num">Qty used</th><th className="num">Rate</th><th className="num">Value</th><th>Work / remarks</th><th className="num">Day total</th><th /></tr></thead>
+              <tbody>{consumed.map((m, i) => (
+                <tr key={m.id}><td className="whitespace-nowrap">{fmtDate(m.move_date)}</td><td>{loc(m.project_id)}</td><td className="font-medium">{m.material}</td>
+                  <td className="num">{qtyFmt(-m.qty)} {m.unit}</td><td className="num">{amt(m.rate)}</td><td className="num">{amt(-m.qty * m.rate)}</td><td className="text-slate-500">{m.note}</td>
+                  <td className="num text-slate-500">{i === 0 || consumed[i - 1].move_date !== m.move_date ? amt(dayTotals.get(m.move_date)) : ''}</td>
+                  <td className="text-right"><DeleteButton action={deleteMove} id={m.id} /></td></tr>
+              ))}</tbody></table></div>
+          )}
+        </Card>
+      </section>
+
+      {/* 4 */}
+      <section id="ledger" className="scroll-mt-4">
+        <Card title={<Sec n={4} title="Stock / Ledger Summary" />} className="mb-6" pad={false}>
+          {mats.length === 0 ? <Empty>Add materials first.</Empty> : (
+            <div className="overflow-x-auto"><table className="tbl">
+              <thead><tr><th>Material</th><th className="num">Central store</th>
+                {sites.map((s) => <th key={s.id} className="num"><Link href={`/inventory?project=${s.id}#ledger`} className="hover:underline">{s.code}</Link></th>)}
+                <th className="num">Total</th><th className="num">Min.</th></tr></thead>
+              <tbody>{mats.map((m) => {
+                const store = qty(m.id, null);
+                const total = bal.filter((b) => b.material_id === m.id).reduce((s, b) => s + b.qty, 0);
+                const low = m.min_stock > 0 && store < m.min_stock;
+                return (
+                  <tr key={m.id}><td className="font-medium"><Link href={`/inventory?material=${m.id}#ledger`} className="hover:underline">{m.name}</Link><span className="ml-1 text-xs text-slate-400">{m.unit}</span></td>
+                    <td className={`num ${low ? 'font-semibold text-red-600' : ''}`}>{qtyFmt(store)}{low && <Badge tone="red"> low</Badge>}</td>
+                    {sites.map((s) => <td key={s.id} className="num">{qty(m.id, s.id) ? qtyFmt(qty(m.id, s.id)) : <span className="text-slate-300">–</span>}</td>)}
+                    <td className="num font-semibold">{qtyFmt(total)}</td><td className="num text-slate-400">{m.min_stock ? qtyFmt(m.min_stock) : '—'}</td></tr>
+                );
+              })}</tbody></table></div>
+          )}
+        </Card>
+        <Card title={materialId ? `Ledger · ${matMap.get(materialId)?.name}${projectId ? ' · ' + loc(projectId) : ' · all locations'}` : 'Stock ledger'} className="mb-6" pad={false}>
+          {!materialId ? <Empty>Pick a material in the filter above (or click a material name) to see its ledger with running balance.</Empty> : ledger.length === 0 ? <Empty>No movements.</Empty> : (
+            <div className="overflow-x-auto"><table className="tbl">
+              <thead><tr><th>Date</th><th>Particulars</th><th>Location</th><th className="num">In</th><th className="num">Out</th><th className="num">Balance</th><th>Note</th></tr></thead>
+              <tbody>{ledger.map((m) => {
+                const [label, tone] = TYPE_LABEL[m.type] ?? [m.type, 'slate' as const];
+                return (
+                  <tr key={m.id}><td className="whitespace-nowrap">{fmtDate(m.move_date)}</td><td><Badge tone={tone}>{label}</Badge></td><td>{loc(m.project_id)}</td>
+                    <td className="num">{m.qty > 0 ? qtyFmt(m.qty) : ''}</td><td className="num text-red-600">{m.qty < 0 ? qtyFmt(-m.qty) : ''}</td><td className="num font-semibold">{qtyFmt(m.running)}</td>
+                    <td className="max-w-56 truncate text-slate-500">{m.vendor_name} {m.note}</td></tr>
+                );
+              })}</tbody></table></div>
+          )}
+        </Card>
+      </section>
+    </>
+  );
+}
