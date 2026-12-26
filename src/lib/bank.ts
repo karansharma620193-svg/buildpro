@@ -1,6 +1,6 @@
 import { r2 } from './utils';
 
-export const BANK_CATEGORIES = ['Client receipt', 'Vendor payment', 'Salary / wages', 'Site expense', 'Tax / GST / TDS', 'Loan / EMI', 'Security deposit / EMD', 'Cash deposit / withdrawal', 'Other'];
+export const BANK_CATEGORIES = ['Client receipt', 'Vendor payment', 'Salary / wages', 'Site expense', 'Tax / GST / TDS', 'Loan / EMI', 'Security deposit / EMD', 'Cash deposit / withdrawal', 'Opening / manual balance', 'Other'];
 
 /** Opening balance + credits − debits for one account. */
 export const balanceOf = (acc: { id: number; opening_balance?: number }, txns: { account_id: number; type: string; amount: number }[]) =>

@@ -25,9 +25,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ kind
       break;
     case 'bank':
       {
-        const [bt, ba] = await Promise.all([find<any>('bank_transactions'), find<any>('bank_accounts')]);
+        const [bt, ba, bp] = await Promise.all([find<any>('bank_transactions'), find<any>('bank_accounts'), find<any>('projects')]);
         rows = bt.sort((x, y) => x.txn_date.localeCompare(y.txn_date) || x.id - y.id).map((t) => ({
-          date: t.txn_date, account: ba.find((a) => a.id === t.account_id)?.name ?? '', type: t.type, amount: t.amount, mode: t.mode, ref: t.ref ?? '', party: t.party ?? '', category: t.category ?? '', remarks: t.remarks ?? '' }));
+          date: t.txn_date, account: ba.find((a) => a.id === t.account_id)?.name ?? '', project: bp.find((p) => p.id === t.project_id)?.code ?? '', type: t.type, amount: t.amount, mode: t.mode, ref: t.ref ?? '', party: t.party ?? '', category: t.category ?? '', remarks: t.remarks ?? '' }));
       }
       break;
     case 'expenses':
