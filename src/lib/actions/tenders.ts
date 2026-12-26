@@ -30,8 +30,10 @@ export async function saveTender(_p: ActionState, fd: FormData): Promise<ActionS
     submission_date: str(fd, 'submission_date'), opening_date: str(fd, 'opening_date'), emd_date: dq ? '' : str(fd, 'emd_date'), refund_date: dq ? str(fd, 'refund_date') : '',
     apg_date: only('apg_date'), work_order_date: only('work_order_date'), start_date: only('start_date'), expiry_date: only('expiry_date'),
     emd_settlement_date: only('emd_settlement_date'), apg_settlement_date: only('apg_settlement_date'),
+    extension_from: only('extension_from'), extension_to: only('extension_to'),
   };
   for (const v of Object.values(dates)) if (v && !isDate(v)) return fail('Enter valid dates.');
+  if (dates.extension_from && dates.extension_to && dates.extension_to < dates.extension_from) return fail('Extension time end date is before its start date.');
   if (dates.start_date && dates.expiry_date && dates.expiry_date < dates.start_date) return fail('Expiry date must be on or after the start date.');
   if (dates.work_order_date && dates.start_date && dates.start_date < dates.work_order_date) return fail('Start date cannot be before the work order date.');
 
@@ -87,6 +89,7 @@ export async function saveTender(_p: ActionState, fd: FormData): Promise<ActionS
     emd_settlement_date: nul(dates.emd_settlement_date), emd_settlement_amount: mm('emd_settlement_amount'),
     apg_settlement_date: nul(dates.apg_settlement_date), apg_settlement_amount: mm('apg_settlement_amount'),
     mb_book_amount: mbBook, memo, by_cheque: calc.byCheque, extension_time_amount: mm('extension_time_amount'),
+    extension_from: nul(dates.extension_from), extension_to: nul(dates.extension_to),
     submission_date: nul(dates.submission_date), opening_date: nul(dates.opening_date),
   };
   // Disqualified: the rate, EMD and notes boxes are hidden, so keep whatever was saved before.
