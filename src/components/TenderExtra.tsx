@@ -321,9 +321,10 @@ function MemoBlock({
       remark: null,
     })),
   });
-  // Time extension value (row 9) is also a deduction.
-  const totalDeduction = calc.total + n(ext);
-  const chequeAmount = calc.final - n(ext);
+  // Time extension (row 9) is a percentage of the MB Final amount, and is deducted too.
+  const extAmount = Math.round(Math.max(0, calc.mbFinal) * n(ext)) / 100;
+  const totalDeduction = calc.total + extAmount;
+  const chequeAmount = calc.final - extAmount;
   const setVal = (j: number, v: string) =>
     setVals((x) => x.map((y, k) => (k === j ? v : y)));
   return (
@@ -486,21 +487,26 @@ function MemoBlock({
               ))}
               <tr className="border-t border-slate-100">
                 <td className={`${cell} text-slate-400`}>9</td>
-                <td className={cell}>Time extension value (₹)</td>
+                <td className={cell}>Time extension</td>
                 <td className={cell}>
-                  <input
-                    id={`memo_${i}_extval`}
-                    name={`memo_${i}_extval`}
-                    type="number"
-                    min={0}
-                    step="any"
-                    className={`${sm} !w-24`}
-                    value={ext}
-                    onChange={(e) => setExt(e.target.value)}
-                  />
+                  <div className="flex items-center gap-1">
+                    (
+                    <input
+                      id={`memo_${i}_extval`}
+                      name={`memo_${i}_extval`}
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="any"
+                      className={`${sm} !w-14`}
+                      value={ext}
+                      onChange={(e) => setExt(e.target.value)}
+                    />
+                    %)
+                  </div>
                 </td>
                 <td className={`${cell} text-right tabular-nums`}>
-                  {inr(n(ext))}
+                  {inr(extAmount)}
                 </td>
               </tr>
               <tr className="border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500">

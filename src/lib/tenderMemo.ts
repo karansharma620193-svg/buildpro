@@ -59,9 +59,9 @@ export const DEDUCTIONS = [
   { key: 'cgst', label: 'CGST', kind: 'pct', def: 1 },
   { key: 'sgst', label: 'SGST', kind: 'pct', def: 1 },
   { key: 'cess', label: 'CESS', kind: 'pct', def: 1 },
-  { key: 's_fee', label: 'S.FEE.', kind: 'amt', def: 0 },
-  { key: 'tax', label: 'TAX AMOUNT', kind: 'amt', def: 0 },
-  { key: 'royalty', label: 'ROYALTY', kind: 'amt', def: 0 },
+  { key: 's_fee', label: 'S.FEE.', kind: 'pct', def: 0 },
+  { key: 'tax', label: 'TAX AMOUNT', kind: 'pct', def: 0 },
+  { key: 'royalty', label: 'ROYALTY', kind: 'pct', def: 0 },
 ] as const;
 export type MemoDed = { key: string; value: number; remark: string | null };
 /** Deductions taken straight off the MB Book amount (table 1, numbered 1 to 7), each with a remark saying what it was deducted for. */
@@ -75,8 +75,9 @@ export type ExtRow = { from: string | null; to: string | null; amount: number; w
  * Table 1 (MB Book): MB Book amount − numbered deductions = MB Final amount.
  * Table 2 (Memo of payment): percent rows are taken on the MB Final amount; what is left is paid by cheque.
  * With no MB Book deductions the MB Final amount equals the MB Book amount.
+ * Time extension (ext_value) is also a percentage of the MB Final amount and is deducted.
  */
-export function memoCalc(m: Pick<MemoDoc, 'mb_amount' | 'deductions'> & { mb_deductions?: MbDed[] }) {
+export function memoCalc(m: Pick<MemoDoc, 'mb_amount' | 'deductions'> & { mb_deductions?: MbDed[]; ext_value?: number }) {
   const mb = Math.max(0, m.mb_amount || 0);
   const mbRows = (m.mb_deductions ?? []).map((d, i) => ({ no: i + 1, name: d.name, amount: d.amount || 0, remark: d.remark }));
   const mbTotal = r2(mbRows.reduce((s, r) => s + r.amount, 0));
@@ -87,8 +88,9 @@ export function memoCalc(m: Pick<MemoDoc, 'mb_amount' | 'deductions'> & { mb_ded
     const value = f?.value ?? d.def;
     return { no: i + 1, key: d.key, label: d.label, kind: d.kind, value, amount: d.kind === 'pct' ? r2((base * value) / 100) : value, remark: f?.remark ?? null };
   });
-  const total = r2(rows.reduce((s, r) => s + r.amount, 0));
-  return { mbRows, mbTotal, mbFinal, rows, total, final: r2(base - total) };
+  const extAmount = r2((base * (m.ext_value || 0)) / 100);
+  const total = r2(rows.reduce((s, r) => s + r.amount, 0) + extAmount);
+  return { mbRows, mbTotal, mbFinal, rows, extAmount, total, final: r2(base - total) };
 }
 
 /** Saved memos. Old tenders only have the single MB Book fields, so they are turned into one memo. */
@@ -96,8 +98,10 @@ export function memosOf(t: any): MemoDoc[] {
   if (Array.isArray(t?.memos)) return t.memos;
   if (!(t?.mb_book_amount > 0)) return [];
   const o = t.memo ?? {};
-  const val: Record<string, number> = { sd: o.sd_pct, it: o.it_pct, cgst: o.cgst_pct, sgst: o.sgst_pct, cess: o.cess_pct, s_fee: o.s_fee, royalty: o.royalty };
-  return [{ mb_amount: t.mb_book_amount, deductions: DEDUCTIONS.filter((d) => val[d.key] != null).map((d) => ({ key: d.key, value: val[d.key], remark: null })), cheque_amount: 0, credit_date: null }];
+  // Old tenders saved S.FEE and Royalty in rupees: turn them into percentages so the amounts stay the same.
+  const asPct = (v?: number) => (v == null ? v : (v * 100) / t.mb_book_amount);
+  const val: Record<string, number | undefined> = { sd: o.sd_pct, it: o.it_pct, cgst: o.cgst_pct, sgst: o.sgst_pct, cess: o.cess_pct, s_fee: asPct(o.s_fee), royalty: asPct(o.royalty) };
+  return [{ mb_amount: t.mb_book_amount, deductions: DEDUCTIONS.filter((d) => val[d.key] != null).map((d) => ({ key: d.key, value: val[d.key]!, remark: null })), cheque_amount: 0, credit_date: null }];
 }
 
 export function extensionsOf(t: any): ExtRow[] {
