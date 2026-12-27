@@ -480,6 +480,24 @@ function MemoBlock({
                   </td>
                 </tr>
               ))}
+              <tr className="border-t border-slate-100">
+                <td className={`${cell} text-slate-400`}>9</td>
+                <td className={cell}>Time extension value (₹)</td>
+                <td className={cell}>
+                  <input
+                    id={`memo_${i}_extval`}
+                    name={`memo_${i}_extval`}
+                    type="number"
+                    min={0}
+                    step="any"
+                    className={`${sm} !w-24`}
+                    defaultValue={init.ext_value || ""}
+                  />
+                </td>
+                <td className={`${cell} text-right text-[11px] text-slate-400`}>
+                  not deducted
+                </td>
+              </tr>
               <tr className="border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500">
                 <td className={cell} />
                 <td className={cell} colSpan={2}>
@@ -516,23 +534,6 @@ function MemoBlock({
               </tr>
             </tbody>
           </table>
-        </div>
-        <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 bg-slate-50 px-3 py-2">
-          <label
-            htmlFor={`memo_${i}_extval`}
-            className="text-xs font-semibold text-slate-700"
-          >
-            Time extension value (₹)
-          </label>
-          <input
-            id={`memo_${i}_extval`}
-            name={`memo_${i}_extval`}
-            type="number"
-            min={0}
-            step="any"
-            className={`${sm} !w-40 text-right`}
-            defaultValue={init.ext_value || ""}
-          />
         </div>
       </div>
     </div>

@@ -413,6 +413,14 @@ export default async function TenderPage({
                                 <td className="num">{amt(r.amount)}</td>
                               </tr>
                             ))}
+                          {m.ext_value ? (
+                            <tr>
+                              <td className="text-slate-400">9</td>
+                              <td>Time extension value</td>
+                              <td className="num">—</td>
+                              <td className="num">{amt(m.ext_value)}</td>
+                            </tr>
+                          ) : null}
                           <tr className="text-slate-500">
                             <td />
                             <td>Total deductions</td>
@@ -435,14 +443,6 @@ export default async function TenderPage({
                           </tr>
                         </tbody>
                       </table>
-                      <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-3 py-1.5 text-xs">
-                        <span className="font-semibold text-slate-700">
-                          Time extension value
-                        </span>
-                        <span className="tabular-nums">
-                          {m.ext_value ? amt(m.ext_value) : "—"}
-                        </span>
-                      </div>
                     </div>
                   </div>
                 );
