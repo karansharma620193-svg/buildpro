@@ -311,6 +311,7 @@ function MemoBlock({
       String(init.deductions.find((x) => x.key === d.key)?.value ?? d.def),
     ),
   );
+  const [ext, setExt] = useState(String(init.ext_value || ""));
   const calc = memoCalc({
     mb_amount: n(mb),
     mb_deductions: mbd.map((a) => ({ name: null, amount: n(a), remark: null })),
@@ -320,6 +321,9 @@ function MemoBlock({
       remark: null,
     })),
   });
+  // Time extension value (row 9) is also a deduction.
+  const totalDeduction = calc.total + n(ext);
+  const chequeAmount = calc.final - n(ext);
   const setVal = (j: number, v: string) =>
     setVals((x) => x.map((y, k) => (k === j ? v : y)));
   return (
@@ -491,11 +495,12 @@ function MemoBlock({
                     min={0}
                     step="any"
                     className={`${sm} !w-24`}
-                    defaultValue={init.ext_value || ""}
+                    value={ext}
+                    onChange={(e) => setExt(e.target.value)}
                   />
                 </td>
-                <td className={`${cell} text-right text-[11px] text-slate-400`}>
-                  not deducted
+                <td className={`${cell} text-right tabular-nums`}>
+                  {inr(n(ext))}
                 </td>
               </tr>
               <tr className="border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500">
@@ -504,7 +509,7 @@ function MemoBlock({
                   Total deductions
                 </td>
                 <td className={`${cell} text-right tabular-nums`}>
-                  {inr(calc.total)}
+                  {inr(totalDeduction)}
                 </td>
               </tr>
               <tr className="border-t border-slate-300 bg-emerald-50 font-semibold">
@@ -513,9 +518,9 @@ function MemoBlock({
                   By cheque amount
                 </td>
                 <td
-                  className={`${cell} text-right tabular-nums ${calc.final < 0 ? "text-red-600" : ""}`}
+                  className={`${cell} text-right tabular-nums ${chequeAmount < 0 ? "text-red-600" : ""}`}
                 >
-                  {inr(calc.final)}
+                  {inr(chequeAmount)}
                 </td>
               </tr>
               <tr className="border-t border-slate-100">

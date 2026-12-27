@@ -26,6 +26,8 @@ import {
   Landmark,
   Wrench,
   ScrollText,
+  Briefcase,
+  Calculator,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -42,7 +44,7 @@ const NAV: {
     items: [
       { href: "/projects", label: "Projects / Sites", icon: FolderKanban },
       { href: "/boq", label: "BOQ & Estimates", icon: ClipboardList },
-      { href: "/tenders", label: "Tenders Bid participate", icon: Gavel },
+      { href: "/tenders", label: "Tender L1", icon: Gavel },
       { href: "/quotations", label: "Quotations", icon: FileText },
       { href: "/management-plan", label: "Management Plan", icon: Wrench },
     ],
@@ -61,6 +63,12 @@ const NAV: {
       { href: "/purchases", label: "Vendor Bills", icon: ShoppingCart },
       { href: "/expenses", label: "Site Expenses", icon: Wallet },
       { href: "/expenses/equipment", label: "JCB / Equipment", icon: Tractor },
+      {
+        href: "/expenses/departmental",
+        label: "Departmental Office Exp.",
+        icon: Briefcase,
+      },
+      { href: "/expenses/ca", label: "CA Expenses", icon: Calculator },
       { href: "/bank", label: "Bank Transactions", icon: Landmark },
       { href: "/documents", label: "Bill copies & challans", icon: FileStack },
       { href: "/reports", label: "Reports & GST", icon: BarChart3 },
@@ -71,11 +79,7 @@ const NAV: {
     items: [
       { href: "/clients", label: "Clients", icon: Building2 },
       { href: "/vendors", label: "Vendors & Subcontractors", icon: Truck },
-      {
-        href: "/vendors/contracts",
-        label: "Subcontractor/Vendor Discuss Rate",
-        icon: ScrollText,
-      },
+      { href: "/vendors/contracts", label: "Rate Contracts", icon: ScrollText },
       { href: "/settings", label: "Settings", icon: Settings },
     ],
   },
@@ -131,7 +135,16 @@ export default function Sidebar({
                     )}
                   >
                     <Icon className="h-[18px] w-[18px] shrink-0" />
-                    {label}
+                    {label === "Tender L1" ? (
+                      <span className="flex items-center gap-1.5">
+                        Tender{" "}
+                        <span className="rounded-md bg-slate-900 px-1.5 text-base font-extrabold leading-6 text-amber-300 ring-1 ring-amber-400/60">
+                          L1
+                        </span>
+                      </span>
+                    ) : (
+                      label
+                    )}
                   </Link>
                 </li>
               ))}

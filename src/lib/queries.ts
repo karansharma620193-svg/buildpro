@@ -82,7 +82,7 @@ export type SiteFinancials = {
 
 export async function siteFinancials(opts: { from?: string; to?: string; projectId?: number } = {}): Promise<SiteFinancials[]> {
   const pf = opts.projectId ? { project_id: opts.projectId } : {};
-  const [projects, clients, boq, invoices, receipts, moves, att, bills, expenses, equipment] = await Promise.all([
+  const [projects, clients, boq, invoices, receipts, moves, att, bills, expenses, equipment, deptExp, caExp] = await Promise.all([
     find<any>('projects', opts.projectId ? { id: opts.projectId } : {}),
     find<any>('clients'),
     find<any>('boq_items', pf),
@@ -93,6 +93,8 @@ export async function siteFinancials(opts: { from?: string; to?: string; project
     find<any>('vendor_bills', between('bill_date', opts.from, opts.to)),
     find<any>('expenses', { ...pf, ...between('exp_date', opts.from, opts.to) }),
     find<any>('equipment_logs', { ...pf, end_at: { $ne: null }, ...between('start_at', opts.from, (opts.to ?? '9999-12-31') + 'T99') }),
+    find<any>('dept_expenses', { ...pf, ...between('exp_date', opts.from, opts.to) }),
+    find<any>('ca_expenses', { ...pf, ...between('exp_date', opts.from, opts.to) }),
   ]);
   const clientName = new Map(clients.map((c) => [c.id, c.name]));
   const out = projects.map((p) => {
@@ -113,7 +115,8 @@ export async function siteFinancials(opts: { from?: string; to?: string; project
       equipment_cost: sum(mine(equipment), (e) => e.amount + (e.itc_eligible ? 0 : e.gst_amount)),
       other_cost:
         sum(lines.filter((l: any) => l.cost_head !== 'Subcontract'), (l) => l.taxable) +
-        sum(mine(expenses), (e) => e.amount + (e.itc_eligible ? 0 : (e.cgst ?? 0) + (e.sgst ?? 0) + (e.igst ?? 0))),
+        sum(mine(expenses), (e) => e.amount + (e.itc_eligible ? 0 : (e.cgst ?? 0) + (e.sgst ?? 0) + (e.igst ?? 0))) +
+        sum(mine(deptExp), (e) => e.total) + sum(mine(caExp), (e) => e.amount),
     };
     const budget = boq_material + boq_labour + s.other_budget;
     const actual = s.material_cost + s.labour_cost + s.subcontract_cost + s.equipment_cost + s.other_cost;

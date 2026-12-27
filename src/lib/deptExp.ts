@@ -1,0 +1,26 @@
+// Departmental office expenses and CA expenses. Helper constants live here because 'use server' files may export only async functions.
+export const DEPT_HEADS = [
+  { key: 'agreement', label: 'Agreement Expenses' },
+  { key: 'office', label: 'Office Expenses' },
+  { key: 'je', label: 'JE Expenses' },
+  { key: 'sdo', label: 'SDO Expenses' },
+  { key: 'executive', label: 'Executive Expenses' },
+  { key: 'other', label: 'Other' },
+] as const;
+export type DeptRow = { key: string; label: string; pct: number; amount: number; person: string | null; where: string | null };
+
+export const CA_WORK = ['Audit', 'GST return / filing', 'Income tax / TDS', 'ROC / company matters', 'Consultancy', 'Registration / licence', 'Other'] as const;
+
+export const DEV_HEADS = ['Site development', 'Land levelling / filling', 'Approach road', 'Boundary wall / fencing', 'Temporary electricity', 'Temporary water', 'Site office / shed', 'Other'] as const;
+
+const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+/** Amount of a head = its % of the estimate cost value. */
+export const pctAmount = (estimate: number, pct: number) => r2(((estimate || 0) * (pct || 0)) / 100);
+/** Percentage that an amount is of the estimate cost value. */
+export const amountPct = (estimate: number, amount: number) => (estimate > 0 ? Math.round(((amount || 0) / estimate) * 10000) / 100 : 0);
+
+/** Estimate cost value to start from for a project: the linked tender's estimate, else the contract value. */
+export function estimateFor(project: any, tenders: any[]): number {
+  const t = tenders.find((x) => x.project_id === project.id && x.estimated_cost > 0);
+  return t?.estimated_cost ?? project.contract_value ?? 0;
+}
