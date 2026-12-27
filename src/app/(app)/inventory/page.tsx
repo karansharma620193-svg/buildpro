@@ -11,12 +11,12 @@ import {
   SelectField,
 } from "@/components/ui";
 import { PurchaseFields } from "@/components/RateCalc";
+import { deleteMove, recordMove, siteReturn } from "@/lib/actions/inventory";
 import {
-  deleteMove,
-  purchaseStock,
-  recordMove,
-  siteReturn,
-} from "@/lib/actions/inventory";
+  addStockPayment,
+  purchaseStockWithPayment,
+  deleteStockPayment,
+} from "@/lib/actions/stock-payments";
 import { find } from "@/lib/db";
 import {
   materialList,
@@ -132,6 +132,17 @@ export default async function InventoryPage({
     .filter((m) => m.type === "RECEIPT")
     .sort(newest)
     .slice(0, 100);
+  // Payment position of a purchase made here (vendor-bill ones are paid in Vendor Bills).
+  const payOf = (m: any) => {
+    const total = r2(m.total_amount ?? m.qty * m.rate);
+    const paid = r2(
+      (m.payments ?? []).reduce((s: number, p: any) => s + p.amount, 0),
+    );
+    return { paid, due: r2(Math.max(0, total - paid)) };
+  };
+  const totalDue = view
+    .filter((m) => m.type === "RECEIPT" && m.ref_type !== "bill")
+    .reduce((s, m) => s + payOf(m).due, 0);
   // 2 · site-to-site returns (show the sending side once)
   const returns = view
     .filter((m) => m.type === "SITE_RET_OUT")
@@ -255,7 +266,7 @@ export default async function InventoryPage({
             className="mb-6"
           >
             <ActionForm
-              action={purchaseStock}
+              action={purchaseStockWithPayment}
               submitLabel="Record purchase"
               resetOnSuccess
             >
@@ -266,6 +277,32 @@ export default async function InventoryPage({
                 today={today()}
                 defaultProject={projectId ?? undefined}
               />
+              <div className="mt-4 rounded-xl border-2 border-amber-400 bg-amber-50 p-4">
+                <div className="mb-3 text-lg font-bold text-slate-900">
+                  Payment
+                </div>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <SelectField
+                    label="Payment type"
+                    name="pay_mode"
+                    options={[
+                      { value: "", label: "Not paid (Due)" },
+                      ...["Cash", "UPI", "Bank", "Cheque"].map((v) => ({
+                        value: v,
+                        label: v,
+                      })),
+                    ]}
+                  />
+                  <Field
+                    label="Amount paid (₹) · blank = full"
+                    name="pay_amount"
+                    type="number"
+                    min={0}
+                    step="any"
+                  />
+                  <Field label="UPI / ref. no." name="pay_ref" />
+                </div>
+              </div>
               <p className="mt-3 text-xs text-slate-400">
                 Total = quantity × rate + GST. You can type the total and the
                 rate is worked out. Stock bought on a vendor bill is received
@@ -276,7 +313,7 @@ export default async function InventoryPage({
           <Card
             title={
               <span className="text-lg font-extrabold text-slate-900">
-                Purchase / stock-in table
+                Purchase / stock-in table · Due {amt(totalDue)}
               </span>
             }
             className="mb-8"
@@ -296,6 +333,7 @@ export default async function InventoryPage({
                       <th className="num">Rate</th>
                       <th className="num">Total amount</th>
                       <th>Vendor / note</th>
+                      <th>Payment</th>
                       <th />
                     </tr>
                   </thead>
@@ -331,6 +369,110 @@ export default async function InventoryPage({
                               {d.kind === "GST_BILL" ? "GST bill" : "Challan"}
                             </a>
                           ))}
+                        </td>
+                        <td className="min-w-64">
+                          {m.ref_type === "bill" ? (
+                            <Badge tone="blue">In Vendor Bills</Badge>
+                          ) : (
+                            <>
+                              <Badge
+                                tone={
+                                  payOf(m).due <= 0.01
+                                    ? "green"
+                                    : payOf(m).paid > 0
+                                      ? "amber"
+                                      : "red"
+                                }
+                              >
+                                {payOf(m).due <= 0.01
+                                  ? "Paid"
+                                  : payOf(m).paid > 0
+                                    ? "Partly paid"
+                                    : "Due"}
+                              </Badge>
+                              <div className="text-xs">
+                                Paid {amt(payOf(m).paid)} ·{" "}
+                                <b>Due {amt(payOf(m).due)}</b>
+                              </div>
+                              {(m.payments ?? []).map((p: any) => (
+                                <div
+                                  key={p.id}
+                                  className="flex items-center gap-2 text-xs text-slate-500"
+                                >
+                                  <span>
+                                    {fmtDate(p.pay_date)} · {p.mode} ·{" "}
+                                    {amt(p.amount)}
+                                    {p.ref ? " · " + p.ref : ""}
+                                  </span>
+                                  <ActionForm
+                                    action={deleteStockPayment}
+                                    submitLabel="Remove"
+                                    submitClass="link-danger text-xs"
+                                  >
+                                    <input
+                                      type="hidden"
+                                      name="move_id"
+                                      value={m.id}
+                                    />
+                                    <input
+                                      type="hidden"
+                                      name="id"
+                                      value={p.id}
+                                    />
+                                  </ActionForm>
+                                </div>
+                              ))}
+                              {payOf(m).due > 0.01 && (
+                                <details className="mt-1">
+                                  <summary className="link cursor-pointer text-xs">
+                                    Add payment
+                                  </summary>
+                                  <ActionForm
+                                    action={addStockPayment}
+                                    submitLabel="Save payment"
+                                    resetOnSuccess
+                                  >
+                                    <input
+                                      type="hidden"
+                                      name="move_id"
+                                      value={m.id}
+                                    />
+                                    <div className="grid gap-2">
+                                      <Field
+                                        label="Date"
+                                        name="pay_date"
+                                        type="date"
+                                        required
+                                        defaultValue={today()}
+                                      />
+                                      <Field
+                                        label="Amount (₹)"
+                                        name="amount"
+                                        type="number"
+                                        min={0}
+                                        step="any"
+                                        required
+                                      />
+                                      <SelectField
+                                        label="Payment type"
+                                        name="mode"
+                                        options={[
+                                          "Cash",
+                                          "UPI",
+                                          "Bank",
+                                          "Cheque",
+                                        ].map((v) => ({ value: v, label: v }))}
+                                      />
+                                      <Field
+                                        label="UPI / ref. no."
+                                        name="ref"
+                                      />
+                                    </div>
+                                  </ActionForm>
+                                </details>
+                              )}
+                            </>
+                          )}
                         </td>
                         <td className="text-right">
                           {m.ref_type !== "bill" && (
