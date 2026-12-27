@@ -60,7 +60,7 @@ const NAV: {
       { href: "/billing", label: "Client Billing", icon: Receipt },
       { href: "/purchases", label: "Vendor Bills", icon: ShoppingCart },
       { href: "/expenses", label: "Site Expenses", icon: Wallet },
-      // { href: "/expenses/equipment", label: "JCB / Equipment", icon: Tractor },
+      { href: "/expenses/equipment", label: "JCB / Equipment", icon: Tractor },
       { href: "/bank", label: "Bank Transactions", icon: Landmark },
       { href: "/documents", label: "Bill copies & challans", icon: FileStack },
       { href: "/reports", label: "Reports & GST", icon: BarChart3 },
