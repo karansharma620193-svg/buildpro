@@ -77,4 +77,4 @@ export async function deleteContract(_p: ActionState, fd: FormData): Promise<Act
   await remove('rate_contracts', { id: optId(fd, 'id') });
   refresh('/vendors/contracts');
   return ok();
-}c
+}
