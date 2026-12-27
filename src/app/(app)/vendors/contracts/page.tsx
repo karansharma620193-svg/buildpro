@@ -53,7 +53,7 @@ export default async function ContractsPage({
     <>
       <PageHeader
         title="SubContactor/Vendor Discuss Rate"
-        subtitle="Agreed rates with vendors and subcontractors: rate per Square Feet or Meter, advance and payments."
+        subtitle="Agreed rates with vendors and subcontractors: rate per Square Metre, Square Feet, Meter, Inch or Feet, advance and payments."
         actions={
           <Link href="/vendors" className="btn-ghost">
             Vendors & Subcontractors
