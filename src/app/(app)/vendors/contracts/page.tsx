@@ -53,7 +53,7 @@ export default async function ContractsPage({
     <>
       <PageHeader
         title="SubContactor/Vendor Discuss Rate"
-        subtitle="Agreed rates with vendors and subcontractors: rate per Square Feet, Flat Feet or Meter, advance and payments."
+        subtitle="Agreed rates with vendors and subcontractors: rate per Square Feet or Meter, advance and payments."
         actions={
           <Link href="/vendors" className="btn-ghost">
             Vendors & Subcontractors
@@ -81,7 +81,7 @@ export default async function ContractsPage({
             ? `Edit contract · ${editing.contract_name}`
             : "New rate contract"
         }
-        className="mb-6"
+        className="mb-6 ring-2 ring-amber-400"
       >
         {vendors.length === 0 ? (
           <Empty>Add a vendor or subcontractor first.</Empty>
@@ -176,7 +176,7 @@ export default async function ContractsPage({
         rows.map((c) => (
           <Card
             key={c.id}
-            className="mb-4"
+            className="mb-4 ring-2 ring-amber-400"
             title={
               <span>
                 {c.contract_name}{" "}

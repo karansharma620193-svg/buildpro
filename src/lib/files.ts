@@ -3,7 +3,9 @@ import { find, findOne, insert, remove } from './db';
 /* Uploaded challans / GST bills are stored inside MongoDB (metadata in `documents`, content in `document_files`),
  * so there is no separate disk folder to back up. Size is capped well under MongoDB's 16 MB document limit. */
 export const MAX_UPLOAD = 8 * 1024 * 1024;
-export const DOC_KINDS: Record<string, string> = { CHALLAN: 'Challan', GST_BILL: 'GST bill', BILL_COPY: 'Bill copy', ROYALTY_CHALLAN: 'Royalty challan', OTHER: 'Other' };
+export const DOC_KINDS: Record<string, string> = { CHALLAN: 'Challan', GST_BILL: 'GST bill',
+   BILL_COPY: 'Bill copy', ROYALTY_CHALLAN: 'Royalty challan', OTHER: 'Other',STONE_CHALLAN: 'Stone challan',
+  SAND_CHALLAN: 'Sand challan', };
 
 type Sniff = { mime: string; ok: (b: Uint8Array) => boolean };
 const TYPES: Sniff[] = [
