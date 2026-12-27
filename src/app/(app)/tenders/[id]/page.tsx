@@ -19,7 +19,15 @@ import {
   setTenderStatus,
 } from "@/lib/actions/tenders";
 import { byId } from "@/lib/db";
-import { MEMO_DEFAULTS, QUALIFICATIONS, memoOfPayment } from "@/lib/tenderMemo";
+import {
+  QUALIFICATIONS,
+  extensionsOf,
+  isLimited,
+  memoCalc,
+  memosOf,
+  moneyRows,
+  settleRows,
+} from "@/lib/tenderMemo";
 import { amt, fmtDate, inr, rankBidders } from "@/lib/utils";
 
 export const metadata = { title: "Tender" };
@@ -69,12 +77,15 @@ export default async function TenderPage({
   const l1 = ranked[0];
   const ours = ranked.find((b) => b.is_ours);
   const secTotal = ranked.reduce((s, b) => s + (b.security_money ?? 0), 0);
-  const dq = t.qualification === "Disqualified";
+  const dq = isLimited(t.qualification);
+  const emds = moneyRows(t, "emd");
+  const apgs = moneyRows(t, "apg");
+  const emdSet = settleRows(t, "emd");
+  const apgSet = settleRows(t, "apg");
+  const sum = (l: { amount: number }[]) => l.reduce((a, r) => a + r.amount, 0);
   const closed = t.status === "Won" || t.status === "Lost";
-  const memo = memoOfPayment(t.mb_book_amount ?? 0, {
-    ...MEMO_DEFAULTS,
-    ...(t.memo ?? {}),
-  });
+  const memos = memosOf(t);
+  const exts = extensionsOf(t);
   const rateText =
     t.rate_type === "At Par" || !t.rate_type
       ? "At Par"
@@ -86,8 +97,22 @@ export default async function TenderPage({
   return (
     <>
       <PageHeader
-        title={`${t.tender_no} · ${t.name}`}
-        subtitle={[t.department, t.location].filter(Boolean).join(" · ")}
+        title={
+          <span className="inline-flex flex-wrap items-center gap-3">
+            <span className="rounded-lg bg-slate-900 px-2.5 py-0.5 text-3xl font-extrabold text-amber-300">
+              L1
+            </span>
+            {t.tender_no} · {t.name}
+          </span>
+        }
+        subtitle={[
+          t.nit_no && `NIT ${t.nit_no}`,
+          t.group_no && `Group ${t.group_no}`,
+          t.department,
+          t.location,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
         actions={
           <>
             <Badge tone={TONE[t.status] ?? "slate"}>{t.status}</Badge>
@@ -133,6 +158,8 @@ export default async function TenderPage({
         <div className="space-y-5">
           <KV
             rows={[
+              ["NIT number", t.nit_no],
+              ["Group number", t.group_no],
               ["Tender agency", t.agency_name],
               ["Agency address", t.agency_address],
               ...(dq
@@ -157,54 +184,77 @@ export default async function TenderPage({
                 : []),
               ...(dq
                 ? ([
-                    ["Refund amount", inr(t.refund_amount ?? 0)],
+                    ["EMD refund amount", inr(t.refund_amount ?? 0)],
                     [
-                      "Refund date",
+                      "EMD refund date",
                       t.refund_date ? fmtDate(t.refund_date) : null,
                     ],
+                  ] as [string, React.ReactNode][])
+                : []),
+              ...(t.qualification === "Cancelled"
+                ? ([
+                    [
+                      "Tender processing fees",
+                      inr(t.tender_processing_fee ?? 0),
+                    ],
+                    ["Tender fees", inr(t.tender_fee ?? 0)],
                   ] as [string, React.ReactNode][])
                 : []),
             ]}
           />
           {!dq && (
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div className="rounded-xl border-2 border-amber-300 bg-amber-50/60 p-4">
-                <div className="mb-2 text-sm font-semibold text-amber-900">
-                  EMD
+            <div className="grid items-start gap-4 lg:grid-cols-2">
+              {(
+                [
+                  [
+                    "emd",
+                    emds,
+                    "EMD",
+                    "border-amber-300 bg-amber-50/60",
+                    "text-amber-900",
+                  ],
+                  [
+                    "apg",
+                    apgs,
+                    "APG (Additional Performance Security)",
+                    "border-sky-300 bg-sky-50/60",
+                    "text-sky-900",
+                  ],
+                ] as const
+              ).map(([k, list, title, box, ttl]) => (
+                <div key={k} className="space-y-3">
+                  {list.length === 0 && (
+                    <div className={`rounded-xl border-2 p-4 ${box}`}>
+                      <div className={`mb-1 text-sm font-semibold ${ttl}`}>
+                        {title}
+                      </div>
+                      <div className="text-sm text-slate-500">None entered</div>
+                    </div>
+                  )}
+                  {list.map((r, i) => (
+                    <div key={i} className={`rounded-xl border-2 p-4 ${box}`}>
+                      <div className={`mb-2 text-sm font-semibold ${ttl}`}>
+                        {title}
+                        {list.length > 1 ? ` · ${i + 1} of ${list.length}` : ""}
+                      </div>
+                      <KV
+                        rows={[
+                          ["Amount", inr(r.amount)],
+                          ["Mode", r.mode],
+                          ["Reference", r.ref],
+                          ["Paid on", r.date ? fmtDate(r.date) : null],
+                          ["Status", r.amount > 0 ? r.status : null],
+                        ]}
+                      />
+                    </div>
+                  ))}
+                  {list.length > 1 && (
+                    <div className={`text-sm font-semibold ${ttl}`}>
+                      Total {k.toUpperCase()}: {inr(sum(list))}
+                    </div>
+                  )}
                 </div>
-                <KV
-                  rows={[
-                    ["Amount", inr(t.emd_amount ?? 0)],
-                    ["Mode", t.emd_mode],
-                    ["Reference", t.emd_ref],
-                    ["Paid on", t.emd_date ? fmtDate(t.emd_date) : null],
-                    ["Status", t.emd_amount > 0 ? t.emd_status : null],
-                  ]}
-                />
-              </div>
-              {!dq && (
-                <div className="rounded-xl border-2 border-sky-300 bg-sky-50/60 p-4">
-                  <div className="mb-2 text-sm font-semibold text-sky-900">
-                    APG (Additional Performance Security)
-                  </div>
-                  <KV
-                    rows={[
-                      [
-                        "Amount",
-                        inr(
-                          t.apg_amount ??
-                            t.additional_performance_security ??
-                            0,
-                        ),
-                      ],
-                      ["Mode", t.apg_mode],
-                      ["Reference", t.apg_ref],
-                      ["Paid on", t.apg_date ? fmtDate(t.apg_date) : null],
-                      ["Status", (t.apg_amount ?? 0) > 0 ? t.apg_status : null],
-                    ]}
-                  />
-                </div>
-              )}
+              ))}
             </div>
           )}
           {!dq && (
@@ -225,113 +275,204 @@ export default async function TenderPage({
       </Card>
 
       {!dq && (
-        <Card
-          title={`Settlement${t.settlement_name ? " · " + t.settlement_name : ""} and memo of payment`}
-          className="mb-6"
-        >
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-xl border-2 border-amber-300 bg-amber-50/60 p-4">
-              <div className="mb-2 text-sm font-semibold text-amber-900">
-                Settlement (EMD)
+        <Card title="Settlement and memo of payment" className="mb-6">
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            {(
+              [
+                [
+                  "EMD",
+                  emdSet,
+                  "border-amber-300 bg-amber-50/60",
+                  "text-amber-900",
+                ],
+                ["APG", apgSet, "border-sky-300 bg-sky-50/60", "text-sky-900"],
+              ] as const
+            ).map(([k, list, box, ttl]) => (
+              <div key={k} className={`rounded-xl border-2 p-4 ${box}`}>
+                <div className={`mb-2 text-sm font-semibold ${ttl}`}>
+                  Settlement ({k})
+                </div>
+                {list.length === 0 ? (
+                  <div className="text-sm text-slate-500">None entered</div>
+                ) : (
+                  <table className="tbl">
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Ref. / transaction ID</th>
+                        <th className="num">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {list.map((r, i) => (
+                        <tr key={i}>
+                          <td>{r.date ? fmtDate(r.date) : "—"}</td>
+                          <td>{r.ref ?? "—"}</td>
+                          <td className="num">{amt(r.amount)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    {list.length > 1 && (
+                      <tfoot>
+                        <tr>
+                          <td colSpan={2}>Total</td>
+                          <td className="num">{amt(sum(list))}</td>
+                        </tr>
+                      </tfoot>
+                    )}
+                  </table>
+                )}
               </div>
-              <KV
-                rows={[
-                  [
-                    "Date",
-                    (t.emd_settlement_date ?? t.settlement_date)
-                      ? fmtDate(t.emd_settlement_date ?? t.settlement_date)
-                      : null,
-                  ],
-                  [
-                    "Amount",
-                    inr(t.emd_settlement_amount ?? t.settlement_amount ?? 0),
-                  ],
-                ]}
-              />
-            </div>
-            <div className="rounded-xl border-2 border-sky-300 bg-sky-50/60 p-4">
-              <div className="mb-2 text-sm font-semibold text-sky-900">
-                Settlement (APG)
-              </div>
-              <KV
-                rows={[
-                  [
-                    "Date",
-                    t.apg_settlement_date
-                      ? fmtDate(t.apg_settlement_date)
-                      : null,
-                  ],
-                  ["Amount", inr(t.apg_settlement_amount ?? 0)],
-                ]}
-              />
-            </div>
+            ))}
           </div>
-          <div className="mt-4 max-w-xl overflow-x-auto">
-            <table className="tbl">
-              <thead>
-                <tr>
-                  <th>Memo of payment</th>
-                  <th className="num">Rate</th>
-                  <th className="num">Value</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr className="font-semibold">
-                  <td>MB Book amount</td>
-                  <td className="num text-xs font-normal">base</td>
-                  <td className="num">{amt(t.mb_book_amount ?? 0)}</td>
-                </tr>
-                {memo.rows.map((r) => (
-                  <tr key={r.key}>
-                    <td>{r.label}</td>
-                    <td className="num">({r.pct}%)</td>
-                    <td className="num">{amt(r.amount)}</td>
+          {memos.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-500">
+              No memo of payment entered.
+            </p>
+          ) : (
+            <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
+              {memos.map((m, i) => {
+                const c = memoCalc(m);
+                return (
+                  <div
+                    key={i}
+                    className="overflow-x-auto rounded-lg border border-slate-200"
+                  >
+                    <div className="bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">
+                      Memo of payment
+                      {memos.length > 1 ? ` · MB Book ${i + 1}` : ""}
+                    </div>
+                    <table className="tbl text-xs">
+                      <thead>
+                        <tr>
+                          <th>#</th>
+                          <th>Item</th>
+                          <th className="num">Rate</th>
+                          <th className="num">Amount</th>
+                          <th>Remarks</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr className="font-semibold">
+                          <td />
+                          <td>MB Book amount</td>
+                          <td />
+                          <td className="num">{amt(m.mb_amount)}</td>
+                          <td />
+                        </tr>
+                        {c.rows
+                          .filter((r) => r.amount > 0 || r.remark)
+                          .map((r) => (
+                            <tr key={r.key}>
+                              <td className="text-slate-400">{r.no}</td>
+                              <td>{r.label}</td>
+                              <td className="num">
+                                {r.kind === "pct" ? `(${r.value}%)` : "—"}
+                              </td>
+                              <td className="num">{amt(r.amount)}</td>
+                              <td className="text-slate-500">
+                                {r.remark ?? ""}
+                              </td>
+                            </tr>
+                          ))}
+                        <tr className="text-slate-500">
+                          <td />
+                          <td>Total deductions</td>
+                          <td />
+                          <td className="num">{amt(c.total)}</td>
+                          <td />
+                        </tr>
+                        <tr className="bg-emerald-50 font-semibold">
+                          <td />
+                          <td>MB Final amount</td>
+                          <td />
+                          <td className="num">{amt(c.final)}</td>
+                          <td />
+                        </tr>
+                        <tr>
+                          <td />
+                          <td>By cheque amount</td>
+                          <td />
+                          <td className="num">{amt(c.final)}</td>
+                          <td />
+                        </tr>
+                        <tr>
+                          <td />
+                          <td>Cheque amount</td>
+                          <td />
+                          <td className="num">
+                            {m.cheque_amount ? amt(m.cheque_amount) : "—"}
+                          </td>
+                          <td />
+                        </tr>
+                        <tr>
+                          <td />
+                          <td>Credit date</td>
+                          <td />
+                          <td className="num">
+                            {m.credit_date ? fmtDate(m.credit_date) : "—"}
+                          </td>
+                          <td />
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {exts.length > 0 && (
+            <div className="mt-4 max-w-3xl overflow-x-auto rounded-lg border border-slate-200">
+              <div className="bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">
+                Time extension and withdrawal
+              </div>
+              <table className="tbl text-xs">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Time extension</th>
+                    <th className="num">Days</th>
+                    <th className="num">Withdrawal amount</th>
+                    <th>Withdrawal date</th>
                   </tr>
-                ))}
-                <tr>
-                  <td>S.FEE.</td>
-                  <td className="num">—</td>
-                  <td className="num">{memo.s_fee ? amt(memo.s_fee) : "—"}</td>
-                </tr>
-                <tr>
-                  <td>ROYALTY</td>
-                  <td className="num">—</td>
-                  <td className="num">
-                    {memo.royalty ? amt(memo.royalty) : "—"}
-                  </td>
-                </tr>
-                <tr className="font-semibold">
-                  <td>By Cheque</td>
-                  <td className="num text-xs font-normal">
-                    after {amt(memo.deductions)} deductions
-                  </td>
-                  <td className="num">{amt(memo.byCheque)}</td>
-                </tr>
-                <tr>
-                  <td>Ext. T. (Extension Time)</td>
-                  <td className="num text-xs">
-                    {t.extension_from && t.extension_to
-                      ? `${Math.round((Date.parse(t.extension_to) - Date.parse(t.extension_from)) / 86400000) + 1} days`
-                      : "—"}
-                  </td>
-                  <td className="num">
-                    {t.extension_from || t.extension_to
-                      ? `${t.extension_from ? fmtDate(t.extension_from) : "—"} to ${t.extension_to ? fmtDate(t.extension_to) : "—"}`
-                      : "—"}
-                  </td>
-                </tr>
-                <tr>
-                  <td>Ext. T. AMT</td>
-                  <td className="num">—</td>
-                  <td className="num">
-                    {t.extension_time_amount
-                      ? amt(t.extension_time_amount)
-                      : "—"}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {exts.map((e, i) => (
+                    <tr key={i}>
+                      <td className="text-slate-400">{i + 1}</td>
+                      <td>
+                        {e.from ? fmtDate(e.from) : "—"} to{" "}
+                        {e.to ? fmtDate(e.to) : "—"}
+                      </td>
+                      <td className="num">
+                        {e.from && e.to
+                          ? Math.round(
+                              (Date.parse(e.to) - Date.parse(e.from)) /
+                                86400000,
+                            ) + 1
+                          : "—"}
+                      </td>
+                      <td className="num">{e.amount ? amt(e.amount) : "—"}</td>
+                      <td>
+                        {e.withdrawal_date ? fmtDate(e.withdrawal_date) : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                {exts.length > 1 && (
+                  <tfoot>
+                    <tr>
+                      <td colSpan={3}>Total</td>
+                      <td className="num">
+                        {amt(exts.reduce((a, e) => a + e.amount, 0))}
+                      </td>
+                      <td />
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          )}
         </Card>
       )}
 

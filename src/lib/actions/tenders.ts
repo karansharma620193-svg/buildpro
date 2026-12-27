@@ -4,11 +4,20 @@ import { redirect } from 'next/navigation';
 import { byId, find, findOne, insert, remove, updateOne } from '../db';
 import { writer } from '../auth';
 import { rankBidders } from '../utils';
-import { MEMO_DEFAULTS, PAYMENT_DURATIONS, QUALIFICATIONS, RATE_TYPES, memoOfPayment, tenderValue } from '../tenderMemo';
+import { DEDUCTIONS, MAX_EXTENSIONS, PAYMENT_DURATIONS, QUALIFICATIONS, RATE_TYPES, extensionsOf, isLimited, memoCalc, memosOf, moneyRows, settleRows, tenderValue, type ExtRow, type MemoDoc, type MoneyRow, type SettleRow } from '../tenderMemo';
 import { fail, isDate, NO_WRITE, nul, num, ok, optId, refresh, str, uniqueError, type ActionState } from './common';
 
 const STATUSES = ['Draft', 'Submitted', 'Opened', 'Won', 'Lost', 'Cancelled'];
 const EMD_KEEP = ['Paid', 'Adjusted', 'Forfeited'];
+const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/** Repeating rows (EMD / APG deposits, settlements) are posted as <prefix>_<field>_<index> plus <prefix>_count. */
+function rows(fd: FormData, prefix: string, fields: string[]) {
+  const count = Math.min(50, Math.max(0, Math.floor(num(fd, `${prefix}_count`))));
+  const out: Record<string, string>[] = [];
+  for (let i = 0; i < count; i++) out.push(Object.fromEntries(fields.map((f) => [f, str(fd, `${prefix}_${f}_${i}`)])));
+  return out;
+}
 
 export async function saveTender(_p: ActionState, fd: FormData): Promise<ActionState> {
   if (!(await writer())) return fail(NO_WRITE);
@@ -19,92 +28,151 @@ export async function saveTender(_p: ActionState, fd: FormData): Promise<ActionS
 
   const qualification = str(fd, 'qualification') || 'Pending';
   if (!QUALIFICATIONS.some((q) => q.value === qualification)) return fail('Invalid qualification.');
-  // Disqualified: only the EMD refund applies. APG, work order, settlement and memo are cleared.
-  const dq = qualification === 'Disqualified';
+  // Only a tender qualified with LOE shows the full form. Pending, Disqualified and Tender cancel show just the EMD refund box.
+  const limited = isLimited(qualification);
+  // Disqualified and Cancelled clear the hidden sections. Pending keeps whatever was saved, so nothing is lost by accident.
+  const clear = qualification === 'Disqualified' || qualification === 'Cancelled';
   const existing = id ? await byId<any>('tenders', id) : null;
   const m = (k: string) => Math.max(0, num(fd, k));
-  const mm = (k: string) => (dq ? 0 : m(k));
-  const only = (k: string) => (dq ? '' : str(fd, k));
+  const only = (k: string) => (limited ? '' : str(fd, k));
 
   const dates: Record<string, string> = {
-    submission_date: str(fd, 'submission_date'), opening_date: str(fd, 'opening_date'), emd_date: dq ? '' : str(fd, 'emd_date'), refund_date: dq ? str(fd, 'refund_date') : '',
-    apg_date: only('apg_date'), work_order_date: only('work_order_date'), start_date: only('start_date'), expiry_date: only('expiry_date'),
-    emd_settlement_date: only('emd_settlement_date'), apg_settlement_date: only('apg_settlement_date'),
-    extension_from: only('extension_from'), extension_to: only('extension_to'),
+    submission_date: str(fd, 'submission_date'), opening_date: str(fd, 'opening_date'), refund_date: limited ? str(fd, 'refund_date') : '',
+    work_order_date: only('work_order_date'), start_date: only('start_date'), expiry_date: only('expiry_date'),
   };
   for (const v of Object.values(dates)) if (v && !isDate(v)) return fail('Enter valid dates.');
-  if (dates.extension_from && dates.extension_to && dates.extension_to < dates.extension_from) return fail('Extension time end date is before its start date.');
   if (dates.start_date && dates.expiry_date && dates.expiry_date < dates.start_date) return fail('Expiry date must be on or after the start date.');
   if (dates.work_order_date && dates.start_date && dates.start_date < dates.work_order_date) return fail('Start date cannot be before the work order date.');
 
-  const rateType = str(fd, 'rate_type') || 'At Par';
+  const rateType = str(fd, 'rate_type') || existing?.rate_type || 'At Par';
   if (!(RATE_TYPES as readonly string[]).includes(rateType)) return fail('Select Above, Below or At Par.');
-  const ratePct = rateType === 'At Par' ? 0 : num(fd, 'rate_pct');
+  const ratePct = limited ? (existing?.rate_pct ?? 0) : rateType === 'At Par' ? 0 : num(fd, 'rate_pct');
   if (ratePct < 0 || (rateType === 'Below' && ratePct > 100)) return fail('Enter a valid percentage.');
   const estimated = m('estimated_cost');
-  const knownEmd = existing?.emd_amount ?? 0; // when Disqualified the EMD box is hidden, so the saved EMD is used
 
-  // EMD and APG share the same fields
-  const emd = m('emd_amount');
-  const apg = mm('apg_amount');
-  const keep = (k: string, amount: number) => (amount <= 0 ? 'None' : EMD_KEEP.includes(str(fd, k)) ? str(fd, k) : 'Paid');
+  // EMD and APG: any number of deposits.
+  let emds: MoneyRow[] = moneyRows(existing, 'emd');
+  let apgs: MoneyRow[] = moneyRows(existing, 'apg');
+  const toMoney = (list: Record<string, string>[], label: string): MoneyRow[] | string => {
+    const out: MoneyRow[] = [];
+    for (const r of list) {
+      const amount = Math.max(0, Number(r.amount) || 0);
+      if (!(amount > 0) && !r.ref && !r.date) continue;
+      if (r.date && !isDate(r.date)) return `Enter a valid ${label} date.`;
+      out.push({ amount, mode: nul(r.mode), ref: nul(r.ref), date: nul(r.date), status: amount <= 0 ? 'None' : EMD_KEEP.includes(r.status) ? r.status : 'Paid' });
+    }
+    return out;
+  };
+  const settle = (list: Record<string, string>[], label: string): SettleRow[] | string => {
+    const out: SettleRow[] = [];
+    for (const r of list) {
+      const amount = Math.max(0, Number(r.amount) || 0);
+      if (!(amount > 0) && !r.date && !r.ref) continue;
+      if (r.date && !isDate(r.date)) return `Enter a valid ${label} settlement date.`;
+      out.push({ date: nul(r.date), amount, ref: nul(r.ref) });
+    }
+    return out;
+  };
+  let emdSettle: SettleRow[] = settleRows(existing, 'emd');
+  let apgSettle: SettleRow[] = settleRows(existing, 'apg');
+  if (!limited) {
+    const e = toMoney(rows(fd, 'emd', ['amount', 'mode', 'ref', 'date', 'status']), 'EMD'); if (typeof e === 'string') return fail(e); emds = e;
+    const a = toMoney(rows(fd, 'apg', ['amount', 'mode', 'ref', 'date', 'status']), 'APG'); if (typeof a === 'string') return fail(a); apgs = a;
+    const es = settle(rows(fd, 'emd_settle', ['date', 'amount', 'ref']), 'EMD'); if (typeof es === 'string') return fail(es); emdSettle = es;
+    const as = settle(rows(fd, 'apg_settle', ['date', 'amount', 'ref']), 'APG'); if (typeof as === 'string') return fail(as); apgSettle = as;
+  } else if (clear) {
+    apgs = []; emdSettle = []; apgSettle = [];
+  }
+  const knownEmd = r2(moneyRows(existing, 'emd').reduce((t, r) => t + r.amount, 0)); // the EMD boxes are hidden in the limited view
 
-  // LOE: no refund at all. Disqualified: EMD refund allowed.
+  // LOE: no refund at all. Pending / Disqualified / Cancelled: EMD refund allowed.
   let loeValue = 0, refundAmt = 0, refundDate: string | null = null;
+  let processingFee = 0, tenderFee = 0;
   if (qualification === 'LOE') {
     loeValue = m('loe_value');
     if (!(loeValue > 0)) return fail('Enter the LOE value.');
     if (num(fd, 'refund_amount') > 0) return fail('Refund is not possible once the tender is qualified (LOE).');
-  } else if (dq) {
+  } else {
     refundAmt = m('refund_amount');
-    if (knownEmd > 0 && refundAmt > knownEmd) return fail('Refund amount cannot be more than the EMD.');
-    if (refundAmt > 0 && !dates.refund_date) return fail('Enter the refund date.');
+    if (knownEmd > 0 && refundAmt > knownEmd) return fail('EMD refund amount cannot be more than the EMD.');
+    if (refundAmt > 0 && !dates.refund_date) return fail('Enter the EMD refund date.');
     refundDate = refundAmt > 0 ? dates.refund_date : null;
+    if (qualification === 'Cancelled') { processingFee = m('tender_processing_fee'); tenderFee = m('tender_fee'); }
   }
-  const emdStatus = refundAmt > 0 && knownEmd > 0 ? 'Refunded' : keep('emd_status', emd);
+  if (limited && refundAmt > 0 && knownEmd > 0) emds = emds.map((r) => ({ ...r, status: 'Refunded' }));
 
   const duration = only('payment_duration');
   if (duration && !(PAYMENT_DURATIONS as readonly string[]).includes(duration)) return fail('Select a valid payment duration.');
 
-  const mbBook = mm('mb_book_amount');
-  const pct = (k: keyof typeof MEMO_DEFAULTS) => (dq || str(fd, `memo_${k}`) === '' ? MEMO_DEFAULTS[k] : Math.min(100, Math.max(0, num(fd, `memo_${k}`))));
-  const memo = {
-    sd_pct: pct('sd_pct'), it_pct: pct('it_pct'), cgst_pct: pct('cgst_pct'), sgst_pct: pct('sgst_pct'), cess_pct: pct('cess_pct'),
-    s_fee: mm('memo_s_fee'), royalty: mm('memo_royalty'),
-  };
-  const calc = memoOfPayment(mbBook, memo);
-  if (mbBook > 0 && calc.byCheque < 0) return fail('Memo deductions are more than the MB Book Amount.');
+  // Memo of payment (any number) and time extension / withdrawal records (up to 7).
+  let memos: MemoDoc[] = memosOf(existing);
+  let extensions: ExtRow[] = extensionsOf(existing);
+  if (!limited) {
+    memos = [];
+    const mc = Math.min(20, Math.max(0, Math.floor(num(fd, 'memo_count'))));
+    for (let i = 0; i < mc; i++) {
+      const mb = Math.max(0, num(fd, `memo_${i}_mb`));
+      const cheque = Math.max(0, num(fd, `memo_${i}_cheque`));
+      const credit = str(fd, `memo_${i}_credit`);
+      if (!(mb > 0) && !(cheque > 0) && !credit) continue;
+      if (credit && !isDate(credit)) return fail('Enter a valid cheque credit date.');
+      const deductions = DEDUCTIONS.map((d, j) => {
+        const raw = str(fd, `memo_${i}_d${j}`);
+        const v = raw === '' ? d.def : Math.max(0, num(fd, `memo_${i}_d${j}`));
+        return { key: d.key, value: d.kind === 'pct' ? Math.min(100, v) : v, remark: nul(str(fd, `memo_${i}_r${j}`)) };
+      });
+      const doc: MemoDoc = { mb_amount: mb, deductions, cheque_amount: cheque, credit_date: nul(credit) };
+      if (mb > 0 && memoCalc(doc).final < 0) return fail(`Memo of payment ${i + 1}: deductions are more than the MB Book amount.`);
+      memos.push(doc);
+    }
+    extensions = [];
+    const ec = Math.min(MAX_EXTENSIONS, Math.max(0, Math.floor(num(fd, 'ext_count'))));
+    for (let i = 0; i < ec; i++) {
+      const from = str(fd, `ext_from_${i}`), to = str(fd, `ext_to_${i}`), wd = str(fd, `ext_wdate_${i}`), amount = Math.max(0, num(fd, `ext_amount_${i}`));
+      if (!from && !to && !wd && !(amount > 0)) continue;
+      for (const v of [from, to, wd]) if (v && !isDate(v)) return fail('Enter valid time extension dates.');
+      if (from && to && to < from) return fail(`Time extension ${i + 1}: end date is before the start date.`);
+      extensions.push({ from: nul(from), to: nul(to), amount, withdrawal_date: nul(wd) });
+    }
+  } else if (clear) {
+    memos = []; extensions = [];
+  }
 
   const clash = await findOne<{ id: number }>('tenders', { tender_no: tenderNo });
   if (clash && clash.id !== id) return fail('A tender with this number already exists.');
 
-  const p = {
-    tender_no: tenderNo, name, department: nul(str(fd, 'department')), location: nul(str(fd, 'location')),
+  const sum = (l: { amount: number }[]) => r2(l.reduce((t, r) => t + r.amount, 0));
+  const first = <T,>(l: T[]) => l[0];
+  const flat = (p: 'emd' | 'apg', l: MoneyRow[]) => ({
+    [`${p}s`]: l, [`${p}_amount`]: sum(l), [`${p}_mode`]: first(l)?.mode ?? null, [`${p}_ref`]: first(l)?.ref ?? null, [`${p}_date`]: first(l)?.date ?? null,
+    [`${p}_status`]: l.length === 0 || sum(l) <= 0 ? 'None' : l.some((r) => r.status === 'Paid') ? 'Paid' : l.every((r) => r.status === 'Refunded') ? 'Refunded' : first(l).status,
+  });
+  const flatSettle = (p: 'emd' | 'apg', l: SettleRow[]) => ({
+    [`${p}_settlements`]: l, [`${p}_settlement_amount`]: sum(l), [`${p}_settlement_date`]: l.map((r) => r.date).filter(Boolean).sort().pop() ?? null,
+  });
+
+  const p: Record<string, any> = {
+    tender_no: tenderNo, nit_no: nul(str(fd, 'nit_no')), group_no: nul(str(fd, 'group_no')), name, department: nul(str(fd, 'department')), location: nul(str(fd, 'location')),
     agency_name: nul(str(fd, 'agency_name')), agency_address: nul(str(fd, 'agency_address')),
     qualification, loe_value: loeValue, refund_amount: refundAmt, refund_date: refundDate, emd_refund_date: refundDate,
-    apg_amount: apg, apg_mode: dq ? null : nul(str(fd, 'apg_mode')), apg_ref: dq ? null : nul(str(fd, 'apg_ref')), apg_date: nul(dates.apg_date), apg_status: keep('apg_status', apg),
-    work_order_no: dq ? null : nul(str(fd, 'work_order_no')), work_order_date: nul(dates.work_order_date), start_date: nul(dates.start_date), expiry_date: nul(dates.expiry_date),
-    payment_duration: nul(duration),
-    settlement_name: dq ? null : nul(str(fd, 'settlement_name')),
-    emd_settlement_date: nul(dates.emd_settlement_date), emd_settlement_amount: mm('emd_settlement_amount'),
-    apg_settlement_date: nul(dates.apg_settlement_date), apg_settlement_amount: mm('apg_settlement_amount'),
-    mb_book_amount: mbBook, memo, by_cheque: calc.byCheque, extension_time_amount: mm('extension_time_amount'),
-    extension_from: nul(dates.extension_from), extension_to: nul(dates.extension_to),
+    tender_processing_fee: processingFee, tender_fee: tenderFee,
+    ...flat('emd', emds), ...flat('apg', apgs), ...flatSettle('emd', emdSettle), ...flatSettle('apg', apgSettle),
+    estimated_cost: estimated, rate_type: rateType, rate_pct: ratePct, tender_value: tenderValue(estimated, rateType, ratePct),
     submission_date: nul(dates.submission_date), opening_date: nul(dates.opening_date),
   };
-  // Disqualified: the rate, EMD and notes boxes are hidden, so keep whatever was saved before.
-  const rateEmd = dq
-    ? (refundAmt > 0 && knownEmd > 0 ? { emd_status: 'Refunded' } : {})
-    : {
-        estimated_cost: estimated, rate_type: rateType, rate_pct: ratePct, tender_value: tenderValue(estimated, rateType, ratePct),
-        emd_amount: emd, emd_mode: nul(str(fd, 'emd_mode')), emd_ref: nul(str(fd, 'emd_ref')), emd_date: nul(dates.emd_date), emd_status: emdStatus,
-        notes: nul(str(fd, 'notes')),
-      };
-  const defaults = { estimated_cost: 0, rate_type: 'At Par', rate_pct: 0, tender_value: 0, emd_amount: 0, emd_status: 'None', notes: null };
+  if (!limited || clear) {
+    Object.assign(p, {
+      work_order_no: limited ? null : nul(str(fd, 'work_order_no')), work_order_date: nul(dates.work_order_date), start_date: nul(dates.start_date), expiry_date: nul(dates.expiry_date),
+      payment_duration: nul(duration),
+    });
+  }
+  if (!limited || clear) p.memos = memos, p.extensions = extensions;
+  if (!limited) p.notes = nul(str(fd, 'notes'));
+  const defaults = { notes: null };
   let tid = id;
   try {
-    if (id) await updateOne('tenders', id, { ...p, ...rateEmd });
-    else tid = await insert('tenders', { ...defaults, ...p, ...rateEmd, our_quote: 0, status: 'Draft', project_id: null, bidders: [] });
+    if (id) await updateOne('tenders', id, p);
+    else tid = await insert('tenders', { ...defaults, ...p, our_quote: 0, status: 'Draft', project_id: null, bidders: [] });
   } catch (e) {
     return fail(uniqueError(e, 'A tender with this number already exists.') ?? 'Could not save the tender.');
   }

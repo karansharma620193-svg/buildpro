@@ -6,7 +6,29 @@ export const QUALIFICATIONS = [
   { value: 'Pending', label: 'Pending' },
   { value: 'LOE', label: 'LOE (Letter of Extension)' },
   { value: 'Disqualified', label: 'Disqualified' },
+  { value: 'Cancelled', label: 'Tender cancel' },
 ] as const;
+/** Pending, Disqualified and Cancelled show only the EMD refund box; everything else is hidden. */
+export const isLimited = (q?: string | null) => q !== 'LOE';
+
+export type MoneyRow = { amount: number; mode: string | null; ref: string | null; date: string | null; status: string };
+export type SettleRow = { date: string | null; amount: number; ref: string | null };
+
+/** EMD / APG deposits. Old tenders only have the single flat fields, so they are turned into one row. */
+export function moneyRows(t: any, p: 'emd' | 'apg'): MoneyRow[] {
+  const list = t?.[`${p}s`];
+  if (Array.isArray(list) && list.length) return list;
+  const amount = t?.[`${p}_amount`] ?? (p === 'apg' ? t?.additional_performance_security : 0) ?? 0;
+  if (!(amount > 0) && !t?.[`${p}_ref`] && !t?.[`${p}_date`]) return [];
+  return [{ amount, mode: t?.[`${p}_mode`] ?? null, ref: t?.[`${p}_ref`] ?? null, date: t?.[`${p}_date`] ?? null, status: t?.[`${p}_status`] && !['None'].includes(t[`${p}_status`]) ? t[`${p}_status`] : 'Paid' }];
+}
+export function settleRows(t: any, p: 'emd' | 'apg'): SettleRow[] {
+  const list = t?.[`${p}_settlements`];
+  if (Array.isArray(list) && list.length) return list;
+  const amount = t?.[`${p}_settlement_amount`] ?? (p === 'emd' ? t?.settlement_amount : 0) ?? 0;
+  const date = t?.[`${p}_settlement_date`] ?? (p === 'emd' ? t?.settlement_date : null) ?? null;
+  return amount > 0 || date ? [{ date, amount, ref: null }] : [];
+}
 export const MEMO_DEFAULTS = { sd_pct: 8, it_pct: 1, cgst_pct: 1, sgst_pct: 1, cess_pct: 1, s_fee: 0, royalty: 0 };
 export type Memo = typeof MEMO_DEFAULTS;
 
@@ -28,4 +50,47 @@ export function memoOfPayment(base: number, m: Partial<Memo> = {}) {
   }));
   const deductions = r2(rows.reduce((s, r) => s + r.amount, 0) + v.s_fee + v.royalty);
   return { rows, s_fee: v.s_fee, royalty: v.royalty, deductions, byCheque: r2(b - deductions) };
+}
+
+// ---- Memo of payment: any number of memos, each with an MB Book amount and 8 numbered deductions ----
+export const DEDUCTIONS = [
+  { key: 'sd', label: 'S.D.', kind: 'pct', def: 8 },
+  { key: 'it', label: 'I.T.', kind: 'pct', def: 1 },
+  { key: 'cgst', label: 'CGST', kind: 'pct', def: 1 },
+  { key: 'sgst', label: 'SGST', kind: 'pct', def: 1 },
+  { key: 'cess', label: 'CESS', kind: 'pct', def: 1 },
+  { key: 's_fee', label: 'S.FEE.', kind: 'amt', def: 0 },
+  { key: 'tax', label: 'TAX AMOUNT', kind: 'amt', def: 0 },
+  { key: 'royalty', label: 'ROYALTY', kind: 'amt', def: 0 },
+] as const;
+export type MemoDed = { key: string; value: number; remark: string | null };
+export type MemoDoc = { mb_amount: number; deductions: MemoDed[]; cheque_amount: number; credit_date: string | null };
+export const MAX_EXTENSIONS = 7;
+export type ExtRow = { from: string | null; to: string | null; amount: number; withdrawal_date: string | null };
+
+/** Rows, total deductions and the MB Final amount of one memo. Percent rows are taken on the MB Book amount. */
+export function memoCalc(m: Pick<MemoDoc, 'mb_amount' | 'deductions'>) {
+  const mb = Math.max(0, m.mb_amount || 0);
+  const rows = DEDUCTIONS.map((d, i) => {
+    const f = m.deductions.find((x) => x.key === d.key);
+    const value = f?.value ?? d.def;
+    return { no: i + 1, key: d.key, label: d.label, kind: d.kind, value, amount: d.kind === 'pct' ? r2((mb * value) / 100) : value, remark: f?.remark ?? null };
+  });
+  const total = r2(rows.reduce((s, r) => s + r.amount, 0));
+  return { rows, total, final: r2(mb - total) };
+}
+
+/** Saved memos. Old tenders only have the single MB Book fields, so they are turned into one memo. */
+export function memosOf(t: any): MemoDoc[] {
+  if (Array.isArray(t?.memos)) return t.memos;
+  if (!(t?.mb_book_amount > 0)) return [];
+  const o = t.memo ?? {};
+  const val: Record<string, number> = { sd: o.sd_pct, it: o.it_pct, cgst: o.cgst_pct, sgst: o.sgst_pct, cess: o.cess_pct, s_fee: o.s_fee, royalty: o.royalty };
+  return [{ mb_amount: t.mb_book_amount, deductions: DEDUCTIONS.filter((d) => val[d.key] != null).map((d) => ({ key: d.key, value: val[d.key], remark: null })), cheque_amount: 0, credit_date: null }];
+}
+
+export function extensionsOf(t: any): ExtRow[] {
+  if (Array.isArray(t?.extensions)) return t.extensions;
+  if (t?.extension_from || t?.extension_to || t?.extension_time_amount > 0) return [{ from: t.extension_from ?? null, to: t.extension_to ?? null, amount: t.extension_time_amount ?? 0, withdrawal_date: null }];
+  return [];
 }
