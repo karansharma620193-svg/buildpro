@@ -215,8 +215,19 @@ export async function saveProject(_p: ActionState, fd: FormData): Promise<Action
   const clash = await findOne<{ id: number }>('projects', { code });
   if (clash && clash.id !== id) return fail('A project with this code already exists.');
   const pct = (k: string) => Math.min(100, Math.max(0, num(fd, k)));
+  // Seven payment parts (amount + billing date) for Active and Maintenance sites; other statuses keep what was saved.
+  let paymentParts: { no: number; amount: number; date: string | null }[] | undefined;
+  if (status === 'Active' || status === 'Maintenance') {
+    paymentParts = [];
+    for (let i = 1; i <= 7; i++) {
+      const amount = Math.max(0, num(fd, `part_amount_${i}`));
+      const date = str(fd, `part_date_${i}`);
+      if (date && !isDate(date)) return fail(`Enter a valid billing date for payment ${i}.`);
+      if (amount > 0 || date) paymentParts.push({ no: i, amount, date: date || null });
+    }
+  }
   const p = {
-    code, name, client_id: await resolveClient(str(fd, 'client_name')), location: nul(str(fd, 'location')), state_code: nul(str(fd, 'state_code')),
+    code, name, agency_name: nul(str(fd, 'agency_name')), agency_address: nul(str(fd, 'agency_address')), ...(paymentParts ? { payment_parts: paymentParts } : {}), client_id: await resolveClient(str(fd, 'client_name')), location: nul(str(fd, 'location')), state_code: nul(str(fd, 'state_code')),
     start_date: nul(start), end_date: nul(end), contract_value: Math.max(0, num(fd, 'contract_value')), other_budget: Math.max(0, num(fd, 'other_budget')),
     status, ...(status === 'Maintenance' ? { maintenance_budget: Math.max(0, num(fd, 'maintenance_budget')), maintenance_since: maintSince || prev?.maintenance_since || new Date().toISOString().slice(0, 10), maintenance_note: nul(str(fd, 'maintenance_note')) } : {}), gst_rate: pct('gst_rate'), retention_pct: pct('retention_pct'), tds_pct: pct('tds_pct'), advance_recovery_pct: pct('advance_recovery_pct'), notes: nul(str(fd, 'notes')),
   };
