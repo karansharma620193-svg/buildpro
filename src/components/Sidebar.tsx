@@ -28,6 +28,7 @@ import {
   ScrollText,
   Briefcase,
   Calculator,
+  Hammer,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -69,6 +70,11 @@ const NAV: {
         icon: Briefcase,
       },
       { href: "/expenses/ca", label: "CA Expenses", icon: Calculator },
+      {
+        href: "/expenses/development",
+        label: "Development Expenses",
+        icon: Hammer,
+      },
       { href: "/bank", label: "Bank Transactions", icon: Landmark },
       { href: "/documents", label: "Bill copies & challans", icon: FileStack },
       { href: "/reports", label: "Reports & GST", icon: BarChart3 },

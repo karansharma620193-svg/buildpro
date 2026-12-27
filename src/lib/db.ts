@@ -23,7 +23,7 @@ const UNIQUE: [string, Record<string, 1>][] = [
 const ID_COLLECTIONS = [
   'users', 'clients', 'vendors', 'projects', 'boq_items', 'materials', 'stock_moves', 'vendor_bills', 'vendor_payments', 'workers',
   'attendance', 'labour_advances', 'wage_payments', 'invoices', 'client_receipts', 'expenses', 'documents', 'equipment_logs',
-  'quotations', 'tenders', 'document_files', 'bank_accounts', 'bank_transactions', 'rate_contracts', 'maintenance_costs', 'dept_expenses', 'ca_expenses',
+  'quotations', 'tenders', 'document_files', 'bank_accounts', 'bank_transactions', 'rate_contracts', 'maintenance_costs', 'dept_expenses', 'ca_expenses', 'dev_expenses',
 ];
 
 async function connect(): Promise<Handle> {
