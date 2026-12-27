@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { byId, find, findOne, insert, remove, updateOne } from '../db';
 import { writer } from '../auth';
 import { rankBidders } from '../utils';
-import { DEDUCTIONS, MAX_EXTENSIONS, PAYMENT_DURATIONS, QUALIFICATIONS, RATE_TYPES, extensionsOf, isLimited, memoCalc, memosOf, moneyRows, settleRows, tenderValue, type ExtRow, type MemoDoc, type MoneyRow, type SettleRow } from '../tenderMemo';
+import { DEDUCTIONS, MAX_EXTENSIONS, MB_DED_COUNT, PAYMENT_DURATIONS, QUALIFICATIONS, RATE_TYPES, extensionsOf, isLimited, memoCalc, memosOf, moneyRows, settleRows, tenderValue, type ExtRow, type MbDed, type MemoDoc, type MoneyRow, type SettleRow } from '../tenderMemo';
 import { fail, isDate, NO_WRITE, nul, num, ok, optId, refresh, str, uniqueError, type ActionState } from './common';
 
 const STATUSES = ['Draft', 'Submitted', 'Opened', 'Won', 'Lost', 'Cancelled'];
@@ -114,15 +114,23 @@ export async function saveTender(_p: ActionState, fd: FormData): Promise<ActionS
       const mb = Math.max(0, num(fd, `memo_${i}_mb`));
       const cheque = Math.max(0, num(fd, `memo_${i}_cheque`));
       const credit = str(fd, `memo_${i}_credit`);
-      if (!(mb > 0) && !(cheque > 0) && !credit) continue;
+      if (!(mb > 0) && !(cheque > 0) && !credit && !(num(fd, `memo_${i}_extval`) > 0)) continue;
       if (credit && !isDate(credit)) return fail('Enter a valid cheque credit date.');
       const deductions = DEDUCTIONS.map((d, j) => {
         const raw = str(fd, `memo_${i}_d${j}`);
         const v = raw === '' ? d.def : Math.max(0, num(fd, `memo_${i}_d${j}`));
-        return { key: d.key, value: d.kind === 'pct' ? Math.min(100, v) : v, remark: nul(str(fd, `memo_${i}_r${j}`)) };
+        return { key: d.key, value: d.kind === 'pct' ? Math.min(100, v) : v, remark: null };
       });
-      const doc: MemoDoc = { mb_amount: mb, deductions, cheque_amount: cheque, credit_date: nul(credit) };
-      if (mb > 0 && memoCalc(doc).final < 0) return fail(`Memo of payment ${i + 1}: deductions are more than the MB Book amount.`);
+      const mbDeductions: MbDed[] = [];
+      for (let j = 0; j < MB_DED_COUNT; j++) {
+        const name = str(fd, `memo_${i}_mbd${j}_name`), remark = str(fd, `memo_${i}_mbd${j}_remark`), amount = Math.max(0, num(fd, `memo_${i}_mbd${j}_amount`));
+        if (!name && !remark && !(amount > 0)) continue;
+        mbDeductions.push({ name: nul(name), amount, remark: nul(remark) });
+      }
+      const doc: MemoDoc = { mb_amount: mb, mb_deductions: mbDeductions, deductions, cheque_amount: cheque, credit_date: nul(credit), ext_value: Math.max(0, num(fd, `memo_${i}_extval`)) };
+      const calc = memoCalc(doc);
+      if (mb > 0 && calc.mbFinal < 0) return fail(`MB Book ${i + 1}: deductions are more than the MB Book amount.`);
+      if (mb > 0 && calc.final < 0) return fail(`Memo of payment ${i + 1}: deductions are more than the MB Final amount.`);
       memos.push(doc);
     }
     extensions = [];

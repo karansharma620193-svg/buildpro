@@ -16,6 +16,9 @@ export default function TenderForm({ t }: { t?: any }) {
       }
     >
       {t && <input type="hidden" name="id" value={t.id} />}
+      <h3 className="mb-3 text-sm font-semibold text-slate-700">
+        1. Tender details
+      </h3>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field
           label="Tender no."

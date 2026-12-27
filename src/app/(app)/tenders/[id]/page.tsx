@@ -334,88 +334,116 @@ export default async function TenderPage({
               {memos.map((m, i) => {
                 const c = memoCalc(m);
                 return (
-                  <div
-                    key={i}
-                    className="overflow-x-auto rounded-lg border border-slate-200"
-                  >
-                    <div className="bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">
-                      Memo of payment
-                      {memos.length > 1 ? ` · MB Book ${i + 1}` : ""}
-                    </div>
-                    <table className="tbl text-xs">
-                      <thead>
-                        <tr>
-                          <th>#</th>
-                          <th>Item</th>
-                          <th className="num">Rate</th>
-                          <th className="num">Amount</th>
-                          <th>Remarks</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr className="font-semibold">
-                          <td />
-                          <td>MB Book amount</td>
-                          <td />
-                          <td className="num">{amt(m.mb_amount)}</td>
-                          <td />
-                        </tr>
-                        {c.rows
-                          .filter((r) => r.amount > 0 || r.remark)
-                          .map((r) => (
-                            <tr key={r.key}>
+                  <div key={i} className="space-y-3">
+                    <div className="overflow-x-auto rounded-lg border border-slate-200">
+                      <div className="bg-slate-800 px-3 py-1.5 text-xs font-bold text-white">
+                        7 · MB Book{memos.length > 1 ? ` ${i + 1}` : ""}
+                      </div>
+                      <table className="tbl text-xs">
+                        <thead>
+                          <tr>
+                            <th>#</th>
+                            <th>Deduction</th>
+                            <th className="num">Amount</th>
+                            <th>Remarks (deducted for)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr className="font-semibold">
+                            <td />
+                            <td>MB Book amount</td>
+                            <td className="num">{amt(m.mb_amount)}</td>
+                            <td />
+                          </tr>
+                          {c.mbRows.map((r) => (
+                            <tr key={r.no}>
                               <td className="text-slate-400">{r.no}</td>
-                              <td>{r.label}</td>
-                              <td className="num">
-                                {r.kind === "pct" ? `(${r.value}%)` : "—"}
-                              </td>
+                              <td>{r.name ?? "—"}</td>
                               <td className="num">{amt(r.amount)}</td>
                               <td className="text-slate-500">
                                 {r.remark ?? ""}
                               </td>
                             </tr>
                           ))}
-                        <tr className="text-slate-500">
-                          <td />
-                          <td>Total deductions</td>
-                          <td />
-                          <td className="num">{amt(c.total)}</td>
-                          <td />
-                        </tr>
-                        <tr className="bg-emerald-50 font-semibold">
-                          <td />
-                          <td>MB Final amount</td>
-                          <td />
-                          <td className="num">{amt(c.final)}</td>
-                          <td />
-                        </tr>
-                        <tr>
-                          <td />
-                          <td>By cheque amount</td>
-                          <td />
-                          <td className="num">{amt(c.final)}</td>
-                          <td />
-                        </tr>
-                        <tr>
-                          <td />
-                          <td>Cheque amount</td>
-                          <td />
-                          <td className="num">
-                            {m.cheque_amount ? amt(m.cheque_amount) : "—"}
-                          </td>
-                          <td />
-                        </tr>
-                        <tr>
-                          <td />
-                          <td>Credit date</td>
-                          <td />
-                          <td className="num">
-                            {m.credit_date ? fmtDate(m.credit_date) : "—"}
-                          </td>
-                          <td />
-                        </tr>
-                      </tbody>
-                    </table>
+                          <tr className="text-slate-500">
+                            <td />
+                            <td>Total deductions</td>
+                            <td className="num">{amt(c.mbTotal)}</td>
+                            <td />
+                          </tr>
+                          <tr className="bg-emerald-50 font-bold">
+                            <td />
+                            <td>MB Final amount</td>
+                            <td className="num">{amt(c.mbFinal)}</td>
+                            <td />
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                    <div className="overflow-x-auto rounded-lg border border-slate-200">
+                      <div className="bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">
+                        8 · Memo of payment{memos.length > 1 ? ` ${i + 1}` : ""}
+                      </div>
+                      <table className="tbl text-xs">
+                        <thead>
+                          <tr>
+                            <th>#</th>
+                            <th>Item</th>
+                            <th className="num">Rate</th>
+                            <th className="num">Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {c.rows
+                            .filter((r) => r.amount > 0)
+                            .map((r) => (
+                              <tr key={r.key}>
+                                <td className="text-slate-400">{r.no}</td>
+                                <td>
+                                  {r.label}
+                                  {r.remark ? (
+                                    <span className="ml-1 text-slate-400">
+                                      ({r.remark})
+                                    </span>
+                                  ) : null}
+                                </td>
+                                <td className="num">
+                                  {r.kind === "pct" ? `(${r.value}%)` : "—"}
+                                </td>
+                                <td className="num">{amt(r.amount)}</td>
+                              </tr>
+                            ))}
+                          <tr className="text-slate-500">
+                            <td />
+                            <td>Total deductions</td>
+                            <td />
+                            <td className="num">{amt(c.total)}</td>
+                          </tr>
+                          <tr className="bg-emerald-50 font-semibold">
+                            <td />
+                            <td>By cheque amount</td>
+                            <td />
+                            <td className="num">{amt(c.final)}</td>
+                          </tr>
+                          <tr>
+                            <td />
+                            <td>Credit date</td>
+                            <td />
+                            <td className="num">
+                              {m.credit_date ? fmtDate(m.credit_date) : "—"}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                      <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-3 py-1.5 text-xs">
+                        <span className="font-semibold text-slate-700">
+                          Time extension value
+                        </span>
+                        <span className="tabular-nums">
+                          {m.ext_value ? amt(m.ext_value) : "—"}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 );
               })}
@@ -424,7 +452,7 @@ export default async function TenderPage({
           {exts.length > 0 && (
             <div className="mt-4 max-w-3xl overflow-x-auto rounded-lg border border-slate-200">
               <div className="bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">
-                Time extension and withdrawal
+                9 · Time extension
               </div>
               <table className="tbl text-xs">
                 <thead>
@@ -432,7 +460,7 @@ export default async function TenderPage({
                     <th>#</th>
                     <th>Time extension</th>
                     <th className="num">Days</th>
-                    <th className="num">Withdrawal amount</th>
+                    <th className="num">Value</th>
                     <th>Withdrawal date</th>
                   </tr>
                 </thead>

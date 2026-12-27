@@ -64,20 +64,31 @@ export const DEDUCTIONS = [
   { key: 'royalty', label: 'ROYALTY', kind: 'amt', def: 0 },
 ] as const;
 export type MemoDed = { key: string; value: number; remark: string | null };
-export type MemoDoc = { mb_amount: number; deductions: MemoDed[]; cheque_amount: number; credit_date: string | null };
+/** Deductions taken straight off the MB Book amount (table 1, numbered 1 to 7), each with a remark saying what it was deducted for. */
+export type MbDed = { name: string | null; amount: number; remark: string | null };
+export const MB_DED_COUNT = 7;
+export type MemoDoc = { mb_amount: number; mb_deductions?: MbDed[]; deductions: MemoDed[]; cheque_amount: number; credit_date: string | null; ext_value?: number };
 export const MAX_EXTENSIONS = 7;
 export type ExtRow = { from: string | null; to: string | null; amount: number; withdrawal_date: string | null };
 
-/** Rows, total deductions and the MB Final amount of one memo. Percent rows are taken on the MB Book amount. */
-export function memoCalc(m: Pick<MemoDoc, 'mb_amount' | 'deductions'>) {
+/**
+ * Table 1 (MB Book): MB Book amount − numbered deductions = MB Final amount.
+ * Table 2 (Memo of payment): percent rows are taken on the MB Final amount; what is left is paid by cheque.
+ * With no MB Book deductions the MB Final amount equals the MB Book amount.
+ */
+export function memoCalc(m: Pick<MemoDoc, 'mb_amount' | 'deductions'> & { mb_deductions?: MbDed[] }) {
   const mb = Math.max(0, m.mb_amount || 0);
+  const mbRows = (m.mb_deductions ?? []).map((d, i) => ({ no: i + 1, name: d.name, amount: d.amount || 0, remark: d.remark }));
+  const mbTotal = r2(mbRows.reduce((s, r) => s + r.amount, 0));
+  const mbFinal = r2(mb - mbTotal);
+  const base = Math.max(0, mbFinal);
   const rows = DEDUCTIONS.map((d, i) => {
     const f = m.deductions.find((x) => x.key === d.key);
     const value = f?.value ?? d.def;
-    return { no: i + 1, key: d.key, label: d.label, kind: d.kind, value, amount: d.kind === 'pct' ? r2((mb * value) / 100) : value, remark: f?.remark ?? null };
+    return { no: i + 1, key: d.key, label: d.label, kind: d.kind, value, amount: d.kind === 'pct' ? r2((base * value) / 100) : value, remark: f?.remark ?? null };
   });
   const total = r2(rows.reduce((s, r) => s + r.amount, 0));
-  return { rows, total, final: r2(mb - total) };
+  return { mbRows, mbTotal, mbFinal, rows, total, final: r2(base - total) };
 }
 
 /** Saved memos. Old tenders only have the single MB Book fields, so they are turned into one memo. */

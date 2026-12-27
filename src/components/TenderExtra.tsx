@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   DEDUCTIONS,
   MAX_EXTENSIONS,
+  MB_DED_COUNT,
   PAYMENT_DURATIONS,
   RATE_TYPES,
   extensionsOf,
@@ -281,12 +282,13 @@ const sm =
   "w-full rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs focus:border-slate-500 focus:outline-none";
 const blankMemo = (): MemoDoc => ({
   mb_amount: 0,
+  mb_deductions: [],
   deductions: [],
   cheque_amount: 0,
   credit_date: null,
 });
 
-/** One MB Book block: MB Book amount, 8 numbered deductions with remarks, MB Final amount, cheque amount and credit date. */
+/** One MB Book: table 1 (MB Book amount, deductions 1 to 7 with remarks, MB Final amount) and, below it, table 2 (memo of payment). */
 function MemoBlock({
   i,
   init,
@@ -299,6 +301,11 @@ function MemoBlock({
   canRemove: boolean;
 }) {
   const [mb, setMb] = useState(String(init.mb_amount || ""));
+  const [mbd, setMbd] = useState<string[]>(() =>
+    Array.from({ length: MB_DED_COUNT }, (_, j) =>
+      String(init.mb_deductions?.[j]?.amount || ""),
+    ),
+  );
   const [vals, setVals] = useState<string[]>(() =>
     DEDUCTIONS.map((d) =>
       String(init.deductions.find((x) => x.key === d.key)?.value ?? d.def),
@@ -306,175 +313,227 @@ function MemoBlock({
   );
   const calc = memoCalc({
     mb_amount: n(mb),
+    mb_deductions: mbd.map((a) => ({ name: null, amount: n(a), remark: null })),
     deductions: DEDUCTIONS.map((d, j) => ({
       key: d.key,
       value: n(vals[j]),
       remark: null,
     })),
   });
+  const setVal = (j: number, v: string) =>
+    setVals((x) => x.map((y, k) => (k === j ? v : y)));
   return (
-    <div className="rounded-lg border border-slate-200">
-      <div className="flex items-center justify-between bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">
-        <span>MB Book {i + 1}</span>
-        {canRemove && (
-          <button
-            type="button"
-            onClick={onRemove}
-            className="font-normal text-red-600 hover:underline"
-          >
-            Remove
-          </button>
-        )}
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-xs">
-          <thead className="bg-slate-50 text-left text-[11px] text-slate-500">
-            <tr>
-              <th className={cell}>#</th>
-              <th className={cell}>Memo of payment</th>
-              <th className={cell}>Rate / amount</th>
-              <th className={`${cell} text-right`}>Deduction (₹)</th>
-              <th className={cell}>Remarks (deducted for)</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr className="bg-slate-50 font-semibold">
-              <td className={cell} />
-              <td className={cell}>MB Book amount (₹)</td>
-              <td className={cell} />
-              <td className={cell}>
-                <input
-                  name={`memo_${i}_mb`}
-                  type="number"
-                  min={0}
-                  step="any"
-                  className={`${sm} text-right`}
-                  value={mb}
-                  onChange={(e) => setMb(e.target.value)}
-                />
-              </td>
-              <td className={cell} />
-            </tr>
-            {calc.rows.map((r, j) => (
-              <tr key={r.key} className="border-t border-slate-100">
-                <td className={`${cell} text-slate-400`}>{r.no}</td>
-                <td className={cell}>{r.label}</td>
+    <div className="space-y-3">
+      <div className="rounded-lg border border-slate-200">
+        <div className="flex items-center justify-between bg-slate-800 px-3 py-1.5 text-xs font-bold text-white">
+          <span>7 · MB Book {i + 1}</span>
+          {canRemove && (
+            <button
+              type="button"
+              onClick={onRemove}
+              className="font-normal text-red-300 hover:underline"
+            >
+              Remove this MB Book
+            </button>
+          )}
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-50 text-left text-[11px] text-slate-500">
+              <tr>
+                <th className={cell}>#</th>
+                <th className={cell}>Deduction</th>
+                <th className={`${cell} text-right`}>Amount (₹)</th>
+                <th className={cell}>Remarks (deducted for which amount)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="bg-slate-50 font-semibold">
+                <td className={cell} />
+                <td className={cell}>MB Book amount (₹)</td>
                 <td className={cell}>
-                  <div className="flex items-center gap-1">
-                    {r.kind === "pct" ? (
-                      <>
-                        (
+                  <input
+                    name={`memo_${i}_mb`}
+                    type="number"
+                    min={0}
+                    step="any"
+                    className={`${sm} text-right`}
+                    value={mb}
+                    onChange={(e) => setMb(e.target.value)}
+                  />
+                </td>
+                <td className={cell} />
+              </tr>
+              {Array.from({ length: MB_DED_COUNT }, (_, j) => (
+                <tr key={j} className="border-t border-slate-100">
+                  <td className={`${cell} text-slate-400`}>{j + 1}</td>
+                  <td className={cell}>
+                    <input
+                      name={`memo_${i}_mbd${j}_name`}
+                      className={sm}
+                      placeholder={`Deduction ${j + 1}`}
+                      defaultValue={init.mb_deductions?.[j]?.name ?? ""}
+                    />
+                  </td>
+                  <td className={cell}>
+                    <input
+                      name={`memo_${i}_mbd${j}_amount`}
+                      type="number"
+                      min={0}
+                      step="any"
+                      className={`${sm} text-right`}
+                      value={mbd[j]}
+                      onChange={(e) =>
+                        setMbd((x) =>
+                          x.map((y, k) => (k === j ? e.target.value : y)),
+                        )
+                      }
+                    />
+                  </td>
+                  <td className={cell}>
+                    <input
+                      name={`memo_${i}_mbd${j}_remark`}
+                      className={sm}
+                      placeholder="e.g. advance recovery on bill 1"
+                      defaultValue={init.mb_deductions?.[j]?.remark ?? ""}
+                    />
+                  </td>
+                </tr>
+              ))}
+              <tr className="border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500">
+                <td className={cell} />
+                <td className={cell}>Total deductions</td>
+                <td className={`${cell} text-right tabular-nums`}>
+                  {inr(calc.mbTotal)}
+                </td>
+                <td className={cell} />
+              </tr>
+              <tr className="border-t border-slate-300 bg-emerald-50 font-bold">
+                <td className={cell} />
+                <td className={cell}>MB Final amount</td>
+                <td
+                  className={`${cell} text-right tabular-nums ${calc.mbFinal < 0 ? "text-red-600" : ""}`}
+                >
+                  {inr(calc.mbFinal)}
+                </td>
+                <td className={cell} />
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="rounded-lg border border-slate-200">
+        <div className="bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700">
+          8 · Memo of payment {i + 1}{" "}
+          <span className="font-normal text-slate-500">
+            (on MB Final amount {inr(Math.max(0, calc.mbFinal))})
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-50 text-left text-[11px] text-slate-500">
+              <tr>
+                <th className={cell}>#</th>
+                <th className={cell}>Memo of payment</th>
+                <th className={cell}>Rate / amount</th>
+                <th className={`${cell} text-right`}>Deduction (₹)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {calc.rows.map((r, j) => (
+                <tr key={r.key} className="border-t border-slate-100">
+                  <td className={`${cell} text-slate-400`}>{r.no}</td>
+                  <td className={cell}>{r.label}</td>
+                  <td className={cell}>
+                    <div className="flex items-center gap-1">
+                      {r.kind === "pct" ? (
+                        <>
+                          (
+                          <input
+                            name={`memo_${i}_d${j}`}
+                            type="number"
+                            min={0}
+                            max={100}
+                            step="any"
+                            className={`${sm} !w-14`}
+                            value={vals[j]}
+                            onChange={(e) => setVal(j, e.target.value)}
+                          />
+                          %)
+                        </>
+                      ) : (
                         <input
                           name={`memo_${i}_d${j}`}
                           type="number"
                           min={0}
-                          max={100}
                           step="any"
-                          className={`${sm} !w-14`}
+                          className={`${sm} !w-24`}
                           value={vals[j]}
-                          onChange={(e) =>
-                            setVals((v) =>
-                              v.map((x, k) => (k === j ? e.target.value : x)),
-                            )
-                          }
+                          onChange={(e) => setVal(j, e.target.value)}
                         />
-                        %)
-                      </>
-                    ) : (
-                      <input
-                        name={`memo_${i}_d${j}`}
-                        type="number"
-                        min={0}
-                        step="any"
-                        className={`${sm} !w-24`}
-                        value={vals[j]}
-                        onChange={(e) =>
-                          setVals((v) =>
-                            v.map((x, k) => (k === j ? e.target.value : x)),
-                          )
-                        }
-                      />
-                    )}
-                  </div>
+                      )}
+                    </div>
+                  </td>
+                  <td className={`${cell} text-right tabular-nums`}>
+                    {inr(r.amount)}
+                  </td>
+                </tr>
+              ))}
+              <tr className="border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500">
+                <td className={cell} />
+                <td className={cell} colSpan={2}>
+                  Total deductions
                 </td>
                 <td className={`${cell} text-right tabular-nums`}>
-                  {inr(r.amount)}
+                  {inr(calc.total)}
+                </td>
+              </tr>
+              <tr className="border-t border-slate-300 bg-emerald-50 font-semibold">
+                <td className={cell} />
+                <td className={cell} colSpan={2}>
+                  By cheque amount
+                </td>
+                <td
+                  className={`${cell} text-right tabular-nums ${calc.final < 0 ? "text-red-600" : ""}`}
+                >
+                  {inr(calc.final)}
+                </td>
+              </tr>
+              <tr className="border-t border-slate-100">
+                <td className={cell} />
+                <td className={cell} colSpan={2}>
+                  Credit date
                 </td>
                 <td className={cell}>
                   <input
-                    name={`memo_${i}_r${j}`}
+                    name={`memo_${i}_credit`}
+                    type="date"
                     className={sm}
-                    placeholder="e.g. deducted on MB 1"
-                    defaultValue={
-                      init.deductions.find((x) => x.key === r.key)?.remark ?? ""
-                    }
+                    defaultValue={init.credit_date ?? ""}
                   />
                 </td>
               </tr>
-            ))}
-            <tr className="border-t border-slate-200 bg-slate-50 text-[11px] text-slate-500">
-              <td className={cell} />
-              <td className={cell} colSpan={2}>
-                Total deductions
-              </td>
-              <td className={`${cell} text-right tabular-nums`}>
-                {inr(calc.total)}
-              </td>
-              <td className={cell} />
-            </tr>
-            <tr className="border-t border-slate-300 bg-emerald-50 font-semibold">
-              <td className={cell} />
-              <td className={cell} colSpan={2}>
-                MB Final amount (MB Book − deductions)
-              </td>
-              <td
-                className={`${cell} text-right tabular-nums ${calc.final < 0 ? "text-red-600" : ""}`}
-              >
-                {inr(calc.final)}
-              </td>
-              <td className={cell} />
-            </tr>
-            <tr className="border-t border-slate-100">
-              <td className={cell} />
-              <td className={cell}>By cheque amount</td>
-              <td className={cell} />
-              <td className={`${cell} text-right tabular-nums`}>
-                {inr(calc.final)}
-              </td>
-              <td className={cell} />
-            </tr>
-            <tr className="border-t border-slate-100">
-              <td className={cell} />
-              <td className={cell}>Cheque amount (₹)</td>
-              <td className={cell} />
-              <td className={cell}>
-                <input
-                  name={`memo_${i}_cheque`}
-                  type="number"
-                  min={0}
-                  step="any"
-                  className={`${sm} text-right`}
-                  defaultValue={init.cheque_amount || ""}
-                />
-              </td>
-              <td className={cell} />
-            </tr>
-            <tr className="border-t border-slate-100">
-              <td className={cell} />
-              <td className={cell}>Credit date</td>
-              <td className={cell} />
-              <td className={cell}>
-                <input
-                  name={`memo_${i}_credit`}
-                  type="date"
-                  className={sm}
-                  defaultValue={init.credit_date ?? ""}
-                />
-              </td>
-              <td className={cell} />
-            </tr>
-          </tbody>
-        </table>
+            </tbody>
+          </table>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 border-t border-slate-200 bg-slate-50 px-3 py-2">
+          <label
+            htmlFor={`memo_${i}_extval`}
+            className="text-xs font-semibold text-slate-700"
+          >
+            Time extension value (₹)
+          </label>
+          <input
+            id={`memo_${i}_extval`}
+            name={`memo_${i}_extval`}
+            type="number"
+            min={0}
+            step="any"
+            className={`${sm} !w-40 text-right`}
+            defaultValue={init.ext_value || ""}
+          />
+        </div>
       </div>
     </div>
   );
@@ -485,7 +544,7 @@ function MemoList({ initial }: { initial: MemoDoc[] }) {
     withKeys(initial.length ? initial : [blankMemo()]),
   );
   return (
-    <div className="max-w-3xl space-y-3">
+    <div className="max-w-3xl space-y-5">
       <input type="hidden" name="memo_count" value={list.length} />
       {list.map(({ k, r }, i) => (
         <MemoBlock
@@ -528,7 +587,7 @@ function ExtList({ initial }: { initial: ExtRow[] }) {
               <th className={cell}>#</th>
               <th className={cell}>Time extension from</th>
               <th className={cell}>to</th>
-              <th className={cell}>Ext. T. / withdrawal amount (₹)</th>
+              <th className={`${cell} text-right`}>Time extension value (₹)</th>
               <th className={cell}>Withdrawal date</th>
               <th />
             </tr>
@@ -609,7 +668,7 @@ export default function TenderExtra({ t }: { t?: any }) {
 
   return (
     <>
-      <H>Qualification</H>
+      <H>2. Qualification</H>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <F label="Qualify / Disqualify">
           <select
@@ -702,7 +761,7 @@ export default function TenderExtra({ t }: { t?: any }) {
         </div>
       )}
 
-      <H>{limited ? "Estimated cost" : "Rate and estimated cost"}</H>
+      <H>{limited ? "3. Estimated cost" : "3. Rate and estimated cost"}</H>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <F label="Estimated cost (₹)">
           <input
@@ -757,7 +816,7 @@ export default function TenderExtra({ t }: { t?: any }) {
             </div>
           </div>
 
-          <H>EMD and APG</H>
+          <H>4. EMD and APG</H>
           <div className="grid items-start gap-4 lg:grid-cols-2">
             <MoneyList
               p="emd"
@@ -773,7 +832,7 @@ export default function TenderExtra({ t }: { t?: any }) {
             />
           </div>
 
-          <H>Work order</H>
+          <H>5. Work order</H>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <F label="Work order no.">
               <input
@@ -820,27 +879,28 @@ export default function TenderExtra({ t }: { t?: any }) {
             </F>
           </div>
 
-          <H>Settlement</H>
+          <H>6. Settlement</H>
           <div className="grid items-start gap-4 lg:grid-cols-2">
             <SettleList p="emd" initial={settleRows(t, "emd")} />
             <SettleList p="apg" initial={settleRows(t, "apg")} />
           </div>
 
           <H>
-            Memo of payment{" "}
+            7 & 8. MB Book and memo of payment{" "}
             <span className="font-normal text-slate-500">
-              (MB Book, deductions 1–8, MB Final amount)
+              (MB Book deductions 1–7 with remarks, then the memo of payment)
             </span>
           </H>
           <MemoList initial={memosOf(t)} />
 
           <H>
-            Time extension and withdrawal{" "}
+            9. Time extension{" "}
             <span className="font-normal text-slate-500">
-              (up to {MAX_EXTENSIONS} records)
+              (value and withdrawal, up to {MAX_EXTENSIONS} records)
             </span>
           </H>
           <ExtList initial={extensionsOf(t)} />
+
           <div className="mt-4">
             <F label="Notes">
               <textarea
