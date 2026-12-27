@@ -71,7 +71,11 @@ const NAV: {
     items: [
       { href: "/clients", label: "Clients", icon: Building2 },
       { href: "/vendors", label: "Vendors & Subcontractors", icon: Truck },
-      { href: "/vendors/contracts", label: "Rate Contracts", icon: ScrollText },
+      {
+        href: "/vendors/contracts",
+        label: "Subcontract discuss Rate",
+        icon: ScrollText,
+      },
       { href: "/settings", label: "Settings", icon: Settings },
     ],
   },
