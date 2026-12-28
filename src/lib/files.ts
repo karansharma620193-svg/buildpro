@@ -15,7 +15,7 @@ const TYPES: Sniff[] = [
   { mime: 'image/webp', ok: (b) => b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 },
 ];
 
-export type UploadMeta = { project_id: number | null; kind: string; ref_type?: string | null; ref_id?: number | null; title?: string | null; uploaded_by?: string; pdfOnly?: boolean };
+export type UploadMeta = { project_id: number | null; kind: string; ref_type?: string | null; ref_id?: number | null; title?: string | null; remarks?: string | null; uploaded_by?: string; pdfOnly?: boolean };
 
 /** Saves one uploaded file. Returns an error message, or null on success (or when no file was chosen). */
 export async function saveUpload(file: FormDataEntryValue | null, meta: UploadMeta): Promise<string | null> {
@@ -28,7 +28,8 @@ export async function saveUpload(file: FormDataEntryValue | null, meta: UploadMe
   if (meta.pdfOnly && t.mime !== 'application/pdf') return `"${file.name}" must be a PDF file.`;
   const id = await insert('documents', {
     project_id: meta.project_id, kind: DOC_KINDS[meta.kind] ? meta.kind : 'OTHER', ref_type: meta.ref_type ?? null, ref_id: meta.ref_id ?? null,
-    title: meta.title ?? null, original_name: file.name.replace(/[^\w.\- ()]/g, '_').slice(0, 120), mime: t.mime, size: bytes.length, uploaded_by: meta.uploaded_by ?? null,
+    title: meta.title ?? null, remarks: meta.remarks?.slice(0, 500) ?? null,
+    original_name: file.name.replace(/[^\w.\- ()]/g, '_').slice(0, 120), mime: t.mime, size: bytes.length, uploaded_by: meta.uploaded_by ?? null,
   });
   await insert('document_files', { doc_id: id, data_b64: Buffer.from(bytes).toString('base64') });
   return null;

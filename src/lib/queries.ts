@@ -31,16 +31,16 @@ export const materialList = async (): Promise<Material[]> =>
   (await find<Material>('materials')).map((m) => ({ ...m, rate: m.rate ?? 0 })).sort((a, b) => a.name.localeCompare(b.name));
 
 /* ---------- stock (moving-average valuation by replaying the ledger) ---------- */
-export type StockRow = { material_id: number; project_id: number | null; qty: number; value: number; avg: number };
+export type StockRow = { material_id: number; project_id: number | null; size_mm: number | null; qty: number; value: number; avg: number };
 
 export async function stockBalances(materialId?: number): Promise<StockRow[]> {
   const rows = await find<any>('stock_moves', materialId ? { material_id: materialId } : {});
   rows.sort((a, b) => (a.move_date < b.move_date ? -1 : a.move_date > b.move_date ? 1 : a.id - b.id));
-  const map = new Map<string, { material_id: number; project_id: number | null; qty: number; value: number }>();
+  const map = new Map<string, { material_id: number; project_id: number | null; size_mm: number | null; qty: number; value: number }>();
   for (const r of rows) {
-    const key = `${r.material_id}:${r.project_id ?? 'S'}`;
+    const key = `${r.material_id}:${r.project_id ?? 'S'}:${r.size_mm ?? '-'}`;
     let s = map.get(key);
-    if (!s) map.set(key, (s = { material_id: r.material_id, project_id: r.project_id ?? null, qty: 0, value: 0 }));
+    if (!s) map.set(key, (s = { material_id: r.material_id, project_id: r.project_id ?? null, size_mm: r.size_mm ?? null, qty: 0, value: 0 }));
     if (r.qty >= 0) {
       s.qty += r.qty;
       s.value += r.qty * r.rate;
@@ -58,15 +58,19 @@ export async function stockBalances(materialId?: number): Promise<StockRow[]> {
   });
 }
 
-export async function stockAt(materialId: number, projectId: number | null): Promise<StockRow> {
-  return (await stockBalances(materialId)).find((s) => s.project_id === projectId) ?? { material_id: materialId, project_id: projectId, qty: 0, value: 0, avg: 0 };
+/** Stock of a material at one place. Pass sizeMm for one steel size (null = no size); leave it out for all sizes together. */
+export async function stockAt(materialId: number, projectId: number | null, sizeMm?: number | null): Promise<StockRow> {
+  const rows = (await stockBalances(materialId)).filter((s) => s.project_id === projectId && (sizeMm === undefined || s.size_mm === sizeMm));
+  const qty = sum(rows, (s) => s.qty);
+  const value = sum(rows, (s) => s.value);
+  return { material_id: materialId, project_id: projectId, size_mm: sizeMm ?? null, qty, value, avg: qty > 0 ? value / qty : 0 };
 }
 
 export async function lowStock() {
   const mats = (await materialList()).filter((m) => m.min_stock > 0);
   const bal = await stockBalances();
   return mats
-    .map((m) => ({ ...m, qty: bal.find((b) => b.material_id === m.id && b.project_id === null)?.qty ?? 0 }))
+    .map((m) => ({ ...m, qty: sum(bal.filter((b) => b.material_id === m.id && b.project_id === null), (b) => b.qty) }))
     .filter((m) => m.qty < m.min_stock);
 }
 

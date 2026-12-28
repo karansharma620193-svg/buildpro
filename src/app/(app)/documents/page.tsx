@@ -97,6 +97,9 @@ export default async function DocumentsPage({
                 className="input"
               />
             </label>
+            <div className="sm:col-span-2 lg:col-span-5">
+              <Field label="Other remarks (optional)" name="remarks" />
+            </div>
           </div>
         </ActionForm>
       </Card>
@@ -141,6 +144,7 @@ export default async function DocumentsPage({
                   <tr>
                     <th>Type</th>
                     <th>Title / file</th>
+                    <th>Remarks</th>
                     <th>Linked to</th>
                     <th>Uploaded</th>
                     <th className="num">Size</th>
@@ -160,6 +164,9 @@ export default async function DocumentsPage({
                         <div className="text-xs text-slate-400">
                           {d.original_name}
                         </div>
+                      </td>
+                      <td className="max-w-xs whitespace-pre-wrap break-words">
+                        {d.remarks || "—"}
                       </td>
                       <td>
                         {d.ref_type

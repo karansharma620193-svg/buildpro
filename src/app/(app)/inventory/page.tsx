@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Fragment } from "react";
 import { ActionForm, DeleteButton } from "@/components/forms";
 import {
   Badge,
@@ -11,6 +12,7 @@ import {
   SelectField,
 } from "@/components/ui";
 import { PurchaseFields } from "@/components/RateCalc";
+import type { ActionState } from "@/lib/actions/common";
 import { deleteMove, recordMove, siteReturn } from "@/lib/actions/inventory";
 import {
   addStockPayment,
@@ -41,6 +43,32 @@ const TYPE_LABEL: Record<
   SITE_RET_OUT: ["Site return out", "red"],
   SITE_RET_IN: ["Site return in", "blue"],
 };
+
+// Size in mm is typed freely and saved at the start of the note.
+function addSize(fd: FormData) {
+  const size = String(fd.get("size_mm") ?? "");
+  if (!size) return;
+  const note = String(fd.get("note") ?? "").trim();
+  fd.set("note", note ? `${size} mm · ${note}` : `${size} mm`);
+}
+
+async function purchaseWithSize(prev: ActionState, fd: FormData) {
+  "use server";
+  addSize(fd);
+  return purchaseStockWithPayment(prev, fd);
+}
+
+async function moveWithSize(prev: ActionState, fd: FormData) {
+  "use server";
+  addSize(fd);
+  return recordMove(prev, fd);
+}
+
+async function returnWithSize(prev: ActionState, fd: FormData) {
+  "use server";
+  addSize(fd);
+  return siteReturn(prev, fd);
+}
 
 export default async function InventoryPage({
   searchParams,
@@ -161,8 +189,26 @@ export default async function InventoryPage({
     );
 
   // 4 · stock / ledger
-  const qty = (m: number, p: number | null) =>
-    bal.find((b) => b.material_id === m && b.project_id === p)?.qty ?? 0;
+  // size undefined = all sizes together
+  const qty = (m: number, p: number | null, size?: number | null) =>
+    r2(
+      bal
+        .filter(
+          (b) =>
+            b.material_id === m &&
+            b.project_id === p &&
+            (size === undefined || b.size_mm === size),
+        )
+        .reduce((s, b) => s + b.qty, 0),
+    );
+  const sizesOf = (m: number) => {
+    const all = [
+      ...new Set(
+        bal.filter((b) => b.material_id === m && b.qty).map((b) => b.size_mm),
+      ),
+    ].sort((a, b) => (a ?? 0) - (b ?? 0));
+    return all.some((v) => v !== null) ? all : [];
+  };
   const totalValue = bal
     .filter((b) => b.qty > 0)
     .reduce((s, b) => s + b.value, 0);
@@ -266,7 +312,7 @@ export default async function InventoryPage({
             className="mb-6"
           >
             <ActionForm
-              action={purchaseStockWithPayment}
+              action={purchaseWithSize}
               submitLabel="Record purchase"
               resetOnSuccess
             >
@@ -494,7 +540,11 @@ export default async function InventoryPage({
             }
             className="mb-8"
           >
-            <ActionForm action={recordMove} submitLabel="Record" resetOnSuccess>
+            <ActionForm
+              action={moveWithSize}
+              submitLabel="Record"
+              resetOnSuccess
+            >
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
                 <SelectField
                   label="Type"
@@ -534,7 +584,16 @@ export default async function InventoryPage({
                   name="qty"
                   type="number"
                   min={0}
+                  step="any"
                   required
+                />
+                <Field
+                  label="Size (mm)"
+                  name="size_mm"
+                  type="number"
+                  step="any"
+                  min={0.1}
+                  placeholder="Any size"
                 />
                 <Field
                   label="Note"
@@ -556,7 +615,7 @@ export default async function InventoryPage({
             className="mb-6"
           >
             <ActionForm
-              action={siteReturn}
+              action={returnWithSize}
               submitLabel="Record return"
               resetOnSuccess
             >
@@ -575,6 +634,14 @@ export default async function InventoryPage({
                   placeholder="— Select —"
                   options={matOpts}
                   className="lg:col-span-2"
+                />
+                <Field
+                  label="Size (mm)"
+                  name="size_mm"
+                  type="number"
+                  step="any"
+                  min={0.1}
+                  placeholder="Any size"
                 />
                 <SelectField
                   label="From site (returning)"
@@ -690,7 +757,7 @@ export default async function InventoryPage({
             className="mb-6"
           >
             <ActionForm
-              action={recordMove}
+              action={moveWithSize}
               submitLabel="Record consumption"
               resetOnSuccess
             >
@@ -719,6 +786,14 @@ export default async function InventoryPage({
                   placeholder="— Select —"
                   options={matOpts}
                   className="lg:col-span-2"
+                />
+                <Field
+                  label="Size (mm)"
+                  name="size_mm"
+                  type="number"
+                  step="any"
+                  min={0.1}
+                  placeholder="Any size"
                 />
                 <Field
                   label="Quantity used"
@@ -835,38 +910,73 @@ export default async function InventoryPage({
                         .reduce((s, b) => s + b.qty, 0);
                       const low = m.min_stock > 0 && store < m.min_stock;
                       return (
-                        <tr key={m.id}>
-                          <td className="font-medium">
-                            <Link
-                              href={`/inventory?tab=ledger&material=${m.id}`}
-                              className="hover:underline"
-                            >
-                              {m.name}
-                            </Link>
-                            <span className="ml-1 text-xs text-slate-400">
-                              {m.unit}
-                            </span>
-                          </td>
-                          <td
-                            className={`num ${low ? "font-semibold text-red-600" : ""}`}
-                          >
-                            {qtyFmt(store)}
-                            {low && <Badge tone="red"> low</Badge>}
-                          </td>
-                          {sites.map((s) => (
-                            <td key={s.id} className="num">
-                              {qty(m.id, s.id) ? (
-                                qtyFmt(qty(m.id, s.id))
-                              ) : (
-                                <span className="text-slate-300">–</span>
-                              )}
+                        <Fragment key={m.id}>
+                          <tr>
+                            <td className="font-medium">
+                              <Link
+                                href={`/inventory?tab=ledger&material=${m.id}`}
+                                className="hover:underline"
+                              >
+                                {m.name}
+                              </Link>
+                              <span className="ml-1 text-xs text-slate-400">
+                                {m.unit}
+                              </span>
                             </td>
+                            <td
+                              className={`num ${low ? "font-semibold text-red-600" : ""}`}
+                            >
+                              {qtyFmt(store)}
+                              {low && <Badge tone="red"> low</Badge>}
+                            </td>
+                            {sites.map((s) => (
+                              <td key={s.id} className="num">
+                                {qty(m.id, s.id) ? (
+                                  qtyFmt(qty(m.id, s.id))
+                                ) : (
+                                  <span className="text-slate-300">–</span>
+                                )}
+                              </td>
+                            ))}
+                            <td className="num font-semibold">
+                              {qtyFmt(total)}
+                            </td>
+                            <td className="num text-slate-400">
+                              {m.min_stock ? qtyFmt(m.min_stock) : "—"}
+                            </td>
+                          </tr>
+                          {sizesOf(m.id).map((size) => (
+                            <tr key={size ?? "none"} className="text-slate-500">
+                              <td className="pl-8">
+                                ↳ {size ? `${size} mm` : "Size not set"}
+                              </td>
+                              <td className="num">
+                                {qtyFmt(qty(m.id, null, size))}
+                              </td>
+                              {sites.map((s) => (
+                                <td key={s.id} className="num">
+                                  {qty(m.id, s.id, size)
+                                    ? qtyFmt(qty(m.id, s.id, size))
+                                    : "–"}
+                                </td>
+                              ))}
+                              <td className="num">
+                                {qtyFmt(
+                                  r2(
+                                    bal
+                                      .filter(
+                                        (b) =>
+                                          b.material_id === m.id &&
+                                          b.size_mm === size,
+                                      )
+                                      .reduce((s, b) => s + b.qty, 0),
+                                  ),
+                                )}
+                              </td>
+                              <td />
+                            </tr>
                           ))}
-                          <td className="num font-semibold">{qtyFmt(total)}</td>
-                          <td className="num text-slate-400">
-                            {m.min_stock ? qtyFmt(m.min_stock) : "—"}
-                          </td>
-                        </tr>
+                        </Fragment>
                       );
                     })}
                   </tbody>

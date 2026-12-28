@@ -13,7 +13,13 @@ export async function uploadDocument(_p: ActionState, fd: FormData): Promise<Act
   if (!projectId || !(await byId('projects', projectId))) return fail('Select the project.');
   const file = fd.get('file');
   if (!file || typeof file === 'string' || file.size === 0) return fail('Choose a file to upload.');
-  const err = await saveUpload(file, { project_id: projectId, kind: str(fd, 'kind'), title: nul(str(fd, 'title')), uploaded_by: user.name });
+  const err = await saveUpload(file, {
+    project_id: projectId,
+    kind: str(fd, 'kind'),
+    title: nul(str(fd, 'title')),
+    remarks: nul(str(fd, 'remarks')),
+    uploaded_by: user.name,
+  });
   if (err) return fail(err);
   refresh('/documents');
   return ok('File uploaded');

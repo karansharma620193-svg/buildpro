@@ -8,6 +8,12 @@ import { stockAt, stockBalances } from '../queries';
 import { r2 } from '../utils';
 import { fail, isDate, NO_WRITE, nul, num, ok, optId, refresh, str, type ActionState } from './common';
 
+/** Any size in mm (decimals allowed); blank means no size. */
+const sizeOf = (fd: FormData): number | null => {
+  const n = Number(fd.get('size_mm'));
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
 /** Purchase of material (stock receipt) with GST, total amount and optional challan / GST bill uploads. */
 export async function purchaseStock(_p: ActionState, fd: FormData): Promise<ActionState> {
   const user = await writer();
@@ -31,7 +37,7 @@ export async function purchaseStock(_p: ActionState, fd: FormData): Promise<Acti
   }
   const base = r2(qty * rate);
   const id = await insert('stock_moves', {
-    material_id: materialId, project_id: projectId, move_date: date, type: 'RECEIPT', qty, rate, gst_rate: gst,
+    material_id: materialId, project_id: projectId, move_date: date, type: 'RECEIPT', qty, rate, gst_rate: gst, size_mm: sizeOf(fd),
     total_amount: r2(base + (base * gst) / 100), ref_type: 'purchase', ref_id: null, transfer_id: null, vendor_name: nul(str(fd, 'vendor_name')), note: nul(str(fd, 'note')),
   });
   for (const [field, kind] of [['challan', 'CHALLAN'], ['gst_bill', 'GST_BILL']] as const) {
@@ -54,16 +60,18 @@ export async function recordMove(_p: ActionState, fd: FormData): Promise<ActionS
   const projectId = optId(fd, 'project_id');
   const qty = num(fd, 'qty');
   const note = nul(str(fd, 'note'));
+  const size = sizeOf(fd);
+  const label = size ? ` of ${size} mm` : '';
   if (!isDate(date)) return fail('Enter a valid date.');
   if (!materialId || !(await byId('materials', materialId))) return fail('Select a material.');
   if (!(qty > 0)) return fail('Quantity must be greater than zero.');
   if (!projectId) return fail('Select the site.');
   if (!(await byId('projects', projectId))) return fail('Project not found.');
 
-  const base = { material_id: materialId, move_date: date, note, gst_rate: 0, total_amount: 0 };
+  const base = { material_id: materialId, move_date: date, note, size_mm: size, gst_rate: 0, total_amount: 0 };
   if (type === 'ISSUE') {
-    const store = await stockAt(materialId, null);
-    if (qty > store.qty + 1e-9) return fail(`Only ${store.qty} available in the central store.`);
+    const store = await stockAt(materialId, null, size);
+    if (qty > store.qty + 1e-9) return fail(`Only ${store.qty}${label} available in the central store.`);
     const rate = r2(store.avg);
     const tid = randomUUID();
     await insert('stock_moves', { ...base, project_id: null, type: 'ISSUE_OUT', qty: -qty, rate, transfer_id: tid });
@@ -72,15 +80,15 @@ export async function recordMove(_p: ActionState, fd: FormData): Promise<ActionS
     return ok('Issued to site');
   }
   if (type === 'CONSUME') {
-    const site = await stockAt(materialId, projectId);
-    if (qty > site.qty + 1e-9) return fail(`Only ${site.qty} available at this site.`);
+    const site = await stockAt(materialId, projectId, size);
+    if (qty > site.qty + 1e-9) return fail(`Only ${site.qty}${label} available at this site.`);
     await insert('stock_moves', { ...base, project_id: projectId, type: 'CONSUMED', qty: -qty, rate: r2(site.avg) });
     refresh('/inventory');
     return ok('Consumption recorded');
   }
   if (type === 'RETURN') {
-    const site = await stockAt(materialId, projectId);
-    if (qty > site.qty + 1e-9) return fail(`Only ${site.qty} available at this site.`);
+    const site = await stockAt(materialId, projectId, size);
+    if (qty > site.qty + 1e-9) return fail(`Only ${site.qty}${label} available at this site.`);
     const rate = r2(site.avg);
     const tid = randomUUID();
     await insert('stock_moves', { ...base, project_id: projectId, type: 'RETURN_OUT', qty: -qty, rate, transfer_id: tid });
@@ -123,11 +131,12 @@ export async function siteReturn(_p: ActionState, fd: FormData): Promise<ActionS
   if (fromId === toId) return fail('The two sites must be different.');
   if (!(await byId('projects', fromId)) || !(await byId('projects', toId))) return fail('Site not found.');
   if (!(qty > 0)) return fail('Quantity must be greater than zero.');
-  const from = await stockAt(materialId, fromId);
-  if (qty > from.qty + 1e-9) return fail(`Only ${from.qty} available at the returning site.`);
+  const size = sizeOf(fd);
+  const from = await stockAt(materialId, fromId, size);
+  if (qty > from.qty + 1e-9) return fail(`Only ${from.qty}${size ? ` of ${size} mm` : ''} available at the returning site.`);
   const rate = r2(from.avg);
   const tid = randomUUID();
-  const base = { material_id: materialId, move_date: date, gst_rate: 0, total_amount: r2(qty * rate), rate, transfer_id: tid, vendor_name: nul(str(fd, 'vendor_name')), note: nul(str(fd, 'note')), ref_type: 'site_return', counter_project_id: null as number | null };
+  const base = { material_id: materialId, move_date: date, gst_rate: 0, total_amount: r2(qty * rate), rate, transfer_id: tid, vendor_name: nul(str(fd, 'vendor_name')), note: nul(str(fd, 'note')), size_mm: size, ref_type: 'site_return', counter_project_id: null as number | null };
   await insert('stock_moves', { ...base, project_id: fromId, type: 'SITE_RET_OUT', qty: -qty, counter_project_id: toId });
   await insert('stock_moves', { ...base, project_id: toId, type: 'SITE_RET_IN', qty, counter_project_id: fromId });
   refresh('/inventory');
