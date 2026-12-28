@@ -80,9 +80,13 @@ export type SiteFinancials = {
   budget: number; actual: number; profit: number; margin: number; variance: number;
 };
 
+/** Date a rate contract counts on: contract date, else advance date, else its first payment. Undated contracts count only when no period is asked for. */
+const contractDate = (c: any): string | null => c.contract_date ?? c.advance_date ?? (c.payments ?? []).map((p: any) => p.date ?? p.pay_date).filter(Boolean).sort()[0] ?? null;
+const inPeriod = (d: string | null, from?: string, to?: string) => (d ? (!from || d >= from) && (!to || d <= to) : !from && !to);
+
 export async function siteFinancials(opts: { from?: string; to?: string; projectId?: number } = {}): Promise<SiteFinancials[]> {
   const pf = opts.projectId ? { project_id: opts.projectId } : {};
-  const [projects, clients, boq, invoices, receipts, moves, att, bills, expenses, equipment, deptExp, caExp, devExp] = await Promise.all([
+  const [projects, clients, boq, invoices, receipts, moves, att, bills, expenses, equipment, deptExp, caExp, devExp, maint, contracts] = await Promise.all([
     find<any>('projects', opts.projectId ? { id: opts.projectId } : {}),
     find<any>('clients'),
     find<any>('boq_items', pf),
@@ -96,6 +100,8 @@ export async function siteFinancials(opts: { from?: string; to?: string; project
     find<any>('dept_expenses', { ...pf, ...between('exp_date', opts.from, opts.to) }),
     find<any>('ca_expenses', { ...pf, ...between('exp_date', opts.from, opts.to) }),
     find<any>('dev_expenses', { ...pf, ...between('exp_date', opts.from, opts.to) }),
+    find<any>('maintenance_costs', { ...pf, ...between('cost_date', opts.from, opts.to) }),
+    find<any>('rate_contracts', pf).then((l) => l.filter((c) => inPeriod(contractDate(c), opts.from, opts.to))),
   ]);
   const clientName = new Map(clients.map((c) => [c.id, c.name]));
   const out = projects.map((p) => {
@@ -112,12 +118,12 @@ export async function siteFinancials(opts: { from?: string; to?: string; project
       received: sum(mine(receipts), (r) => r.amount),
       material_cost: sum(mine(moves), (m) => m.qty * m.rate),
       labour_cost: sum(mine(att), (a) => a.wage),
-      subcontract_cost: sum(lines.filter((l: any) => l.cost_head === 'Subcontract'), (l) => l.taxable),
+      subcontract_cost: sum(lines.filter((l: any) => l.cost_head === 'Subcontract'), (l) => l.taxable) + sum(mine(contracts), (c) => c.amount),
       equipment_cost: sum(mine(equipment), (e) => e.amount + (e.itc_eligible ? 0 : e.gst_amount)),
       other_cost:
         sum(lines.filter((l: any) => l.cost_head !== 'Subcontract'), (l) => l.taxable) +
         sum(mine(expenses), (e) => e.amount + (e.itc_eligible ? 0 : (e.cgst ?? 0) + (e.sgst ?? 0) + (e.igst ?? 0))) +
-        sum(mine(deptExp), (e) => e.total) + sum(mine(caExp), (e) => e.amount) + sum(mine(devExp), (e) => e.amount),
+        sum(mine(deptExp), (e) => e.total) + sum(mine(caExp), (e) => e.amount) + sum(mine(devExp), (e) => e.amount) + sum(mine(maint), (m) => m.amount),
     };
     const budget = boq_material + boq_labour + s.other_budget;
     const actual = s.material_cost + s.labour_cost + s.subcontract_cost + s.equipment_cost + s.other_cost;
@@ -291,10 +297,13 @@ export async function purchaseRegister(from: string, to: string) {
 
 /* ---------- dashboard ---------- */
 export async function monthlySeries(from: string, to: string) {
-  const [inv, rec, bills, att, exp, eq] = await Promise.all([
+  const [inv, rec, bills, att, exp, eq, dept, ca, dev, maint, rc] = await Promise.all([
     find<any>('invoices', between('inv_date', from, to)), find<any>('client_receipts', between('rcpt_date', from, to)),
     find<any>('vendor_bills', between('bill_date', from, to)), find<any>('attendance', between('att_date', from, to)),
     find<any>('expenses', between('exp_date', from, to)), find<any>('equipment_logs', { end_at: { $ne: null }, ...between('start_at', from, to + 'T99') }),
+    find<any>('dept_expenses', between('exp_date', from, to)), find<any>('ca_expenses', between('exp_date', from, to)), find<any>('dev_expenses', between('exp_date', from, to)),
+    find<any>('maintenance_costs', between('cost_date', from, to)),
+    find<any>('rate_contracts').then((l) => l.map((c) => ({ ...c, _d: contractDate(c) })).filter((c) => c._d && c._d >= from && c._d <= to)),
   ]);
   const months: string[] = [];
   let [y, m] = from.split('-').map(Number);
@@ -303,7 +312,8 @@ export async function monthlySeries(from: string, to: string) {
   const tot = (rows: any[], dateKey: string, k: string, f: (r: any) => number) => sum(rows.filter((r) => r[dateKey].slice(0, 7) === k), f);
   return months.map((k) => ({
     month: k, billed: tot(inv, 'inv_date', k, (r) => r.gross_amount), received: tot(rec, 'rcpt_date', k, (r) => r.amount),
-    spend: tot(bills, 'bill_date', k, (r) => r.taxable) + tot(att, 'att_date', k, (r) => r.wage) + tot(exp, 'exp_date', k, (r) => r.amount) + tot(eq, 'start_at', k, (r) => r.amount),
+    spend: tot(bills, 'bill_date', k, (r) => r.taxable) + tot(att, 'att_date', k, (r) => r.wage) + tot(exp, 'exp_date', k, (r) => r.amount) + tot(eq, 'start_at', k, (r) => r.amount) +
+      tot(dept, 'exp_date', k, (r) => r.total) + tot(ca, 'exp_date', k, (r) => r.amount) + tot(dev, 'exp_date', k, (r) => r.amount) + tot(maint, 'cost_date', k, (r) => r.amount) + tot(rc, '_d', k, (r) => r.amount),
   }));
 }
 
