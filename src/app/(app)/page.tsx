@@ -103,6 +103,14 @@ export default async function Dashboard({
   };
   const sel = pid ? d.sites.find((x) => x.id === pid) : undefined;
   const selBank = sel ? bankBy(sel.id) : null;
+
+  const exportHref = `/api/dashboard/export?fy=${period.fy}${
+    pid ? `&project=${pid}` : ""
+  }`;
+  const pdfHref = `/api/dashboard/export-pdf?fy=${period.fy}${
+    pid ? `&project=${pid}` : ""
+  }`;
+
   const siteData = d.sites
     .filter((s) => s.income > 0 || s.actual > 0)
     .slice(0, 8)
@@ -117,6 +125,26 @@ export default async function Dashboard({
       <PageHeader
         title="Dashboard"
         subtitle={`Financial year ${fyLabel(fy)} · amounts exclude GST unless stated`}
+        actions={
+          <span className="flex items-center gap-2">
+            <a
+              href={pdfHref}
+              className="btn-ghost"
+              target="_blank"
+              rel="noreferrer"
+            >
+              ⬇ Download PDF report
+            </a>
+            <a
+              href={exportHref}
+              className="btn-ghost"
+              target="_blank"
+              rel="noreferrer"
+            >
+              ⬇ Excel
+            </a>
+          </span>
+        }
       />
       <FilterBar reset="/">
         <SelectField
