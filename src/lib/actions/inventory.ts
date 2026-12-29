@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { byId, insert, remove, find } from '../db';
 import { writer } from '../auth';
 import { deleteDocs, saveUpload } from '../files';
-import { stockAt, stockBalances } from '../queries';
+import { stockBalances } from '../queries';
 import { r2 } from '../utils';
 import { fail, isDate, NO_WRITE, nul, num, ok, optId, refresh, str, type ActionState } from './common';
 
@@ -13,6 +13,31 @@ const sizeOf = (fd: FormData): number | null => {
   const n = Number(fd.get('size_mm'));
   return Number.isFinite(n) && n > 0 ? n : null;
 };
+
+/**
+ * Stock on hand at one location (central store = null project), optionally
+ * restricted to one size. Blank size aggregates every size together.
+ *
+ * Computed straight from the stock_moves ledger so it honours `size_mm`.
+ * (The shared stockAt() in lib/queries.ts only takes material + project.)
+ * The moving-average rate is the value of the remaining stock divided by
+ * its quantity, matching how the balances page values stock.
+ */
+async function stockAtSized(
+  materialId: number,
+  projectId: number | null,
+  size: number | null,
+): Promise<{ qty: number; avg: number }> {
+  const moves = await find<any>('stock_moves', { material_id: materialId });
+  const rows = moves.filter(
+    (m) =>
+      (m.project_id ?? null) === projectId &&
+      (size == null || (m.size_mm ?? null) === size),
+  );
+  const qty = r2(rows.reduce((s, m) => s + m.qty, 0));
+  const value = r2(rows.reduce((s, m) => s + m.qty * m.rate, 0));
+  return { qty, avg: qty > 1e-9 ? r2(value / qty) : 0 };
+}
 
 /** Purchase of material (stock receipt) with GST, total amount and optional challan / GST bill uploads. */
 export async function purchaseStock(_p: ActionState, fd: FormData): Promise<ActionState> {
@@ -70,7 +95,7 @@ export async function recordMove(_p: ActionState, fd: FormData): Promise<ActionS
 
   const base = { material_id: materialId, move_date: date, note, size_mm: size, gst_rate: 0, total_amount: 0 };
   if (type === 'ISSUE') {
-    const store = await stockAt(materialId, null, size);
+    const store = await stockAtSized(materialId, null, size);
     if (qty > store.qty + 1e-9) return fail(`Only ${store.qty}${label} available in the central store.`);
     const rate = r2(store.avg);
     const tid = randomUUID();
@@ -80,14 +105,14 @@ export async function recordMove(_p: ActionState, fd: FormData): Promise<ActionS
     return ok('Issued to site');
   }
   if (type === 'CONSUME') {
-    const site = await stockAt(materialId, projectId, size);
+    const site = await stockAtSized(materialId, projectId, size);
     if (qty > site.qty + 1e-9) return fail(`Only ${site.qty}${label} available at this site.`);
     await insert('stock_moves', { ...base, project_id: projectId, type: 'CONSUMED', qty: -qty, rate: r2(site.avg) });
     refresh('/inventory');
     return ok('Consumption recorded');
   }
   if (type === 'RETURN') {
-    const site = await stockAt(materialId, projectId, size);
+    const site = await stockAtSized(materialId, projectId, size);
     if (qty > site.qty + 1e-9) return fail(`Only ${site.qty}${label} available at this site.`);
     const rate = r2(site.avg);
     const tid = randomUUID();
@@ -132,7 +157,7 @@ export async function siteReturn(_p: ActionState, fd: FormData): Promise<ActionS
   if (!(await byId('projects', fromId)) || !(await byId('projects', toId))) return fail('Site not found.');
   if (!(qty > 0)) return fail('Quantity must be greater than zero.');
   const size = sizeOf(fd);
-  const from = await stockAt(materialId, fromId, size);
+  const from = await stockAtSized(materialId, fromId, size);
   if (qty > from.qty + 1e-9) return fail(`Only ${from.qty}${size ? ` of ${size} mm` : ''} available at the returning site.`);
   const rate = r2(from.avg);
   const tid = randomUUID();
@@ -141,4 +166,4 @@ export async function siteReturn(_p: ActionState, fd: FormData): Promise<ActionS
   await insert('stock_moves', { ...base, project_id: toId, type: 'SITE_RET_IN', qty, counter_project_id: fromId });
   refresh('/inventory');
   return ok('Site-to-site return recorded');
-}
+}c
