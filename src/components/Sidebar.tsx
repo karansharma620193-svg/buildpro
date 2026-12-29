@@ -62,10 +62,6 @@ const NAV: {
       { href: "/purchases", label: "Vendor Bills", icon: ShoppingCart },
       { href: "/expenses/equipment", label: "JCB / Equipment", icon: Tractor },
       { href: "/bank", label: "Bank Transactions", icon: Landmark },
-      { href: "/quotations", label: "Quotations", icon: FileText },
-      { href: "/boq", label: "BOQ & Estimates", icon: ClipboardList },
-
-      { href: "/management-plan", label: "Management Plan", icon: Wrench },
     ],
   },
   {
@@ -75,8 +71,6 @@ const NAV: {
   {
     title: "Accounts",
     items: [
-      { href: "/billing", label: "Client Billing", icon: Receipt },
-
       {
         href: "/expenses/departmental",
         label: "Departmental Office Exp.",
@@ -102,7 +96,10 @@ const NAV: {
     title: "Masters",
     items: [
       { href: "/clients", label: "Clients", icon: Building2 },
-
+      { href: "/quotations", label: "Quotations", icon: FileText },
+      { href: "/boq", label: "BOQ & Estimates", icon: ClipboardList },
+      { href: "/billing", label: "Client Billing", icon: Receipt },
+      { href: "/management-plan", label: "Management Plan", icon: Wrench },
       { href: "/settings", label: "Settings", icon: Settings },
     ],
   },
