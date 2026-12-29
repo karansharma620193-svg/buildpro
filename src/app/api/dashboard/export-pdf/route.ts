@@ -61,10 +61,11 @@ export async function GET(req: NextRequest) {
     const fyParam = sp.get("fy") ?? undefined;
     const projectParam = sp.get("project") ?? undefined;
 
-    // Explicit object avoids TS issue with resolvePeriod
+    // resolvePeriod only accepts fy / from / to — not project
     const period = resolvePeriod({
       fy: fyParam,
-      project: projectParam,
+      from: sp.get("from") ?? undefined,
+      to: sp.get("to") ?? undefined,
     });
     const fy = Number(period.fy);
     const pid = projectParam ? Number(projectParam) : null;
