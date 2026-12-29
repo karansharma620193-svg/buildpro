@@ -1,5 +1,6 @@
 /* Empties the WHOLE database (all projects, bills, tenders, users, everything) and creates one admin login.
- * Usage:  npm run reset:admin -- --yes <email> <password>
+ * Usage:  npm run reset:admin -- --yes                      (default admin login written below)
+ *         npm run reset:admin -- --yes <email> <password>
  * Without --yes it only explains what it would do. Works on MongoDB (MONGODB_URI from .env). */
 import fs from 'node:fs';
 import bcrypt from 'bcryptjs';
@@ -14,8 +15,8 @@ try {
 async function main() {
   const args = process.argv.slice(2);
   const yes = args.includes('--yes');
-  const [email, password] = args.filter((a) => a !== '--yes');
-  if (!email || !password) { console.error('Usage: npm run reset:admin -- --yes <email> <password>'); process.exit(1); }
+  // With no email/password given it uses the default admin login below.
+  const [email = 'parishishtconstruction@gmail.com', password = 'Pc7vXm4RqT9w'] = args.filter((a) => a !== '--yes');
   if (password.length < 8) { console.error('Password must be at least 8 characters.'); process.exit(1); }
   if (!yes) { console.error('This DELETES ALL DATA in the database. Add --yes to confirm.'); process.exit(1); }
 
