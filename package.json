@@ -9,6 +9,7 @@
     "build": "next build",
     "start": "node scripts/start.mjs",
     "seed:demo": "tsx scripts/seed-demo.ts",
+    "reset:admin": "tsx scripts/reset-and-admin.ts",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [],
