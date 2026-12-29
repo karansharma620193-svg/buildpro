@@ -11,6 +11,7 @@ import {
 } from "@/components/ui";
 import { deleteCaExpense } from "@/lib/actions/deptExpenses";
 import { find } from "@/lib/db";
+import { deleteDocument } from "@/lib/actions/documents";
 import { estimateFor } from "@/lib/deptExp";
 import { amt, fmtDate, inr, today } from "@/lib/utils";
 
@@ -24,11 +25,22 @@ export default async function CaExpensesPage({
   const sp = await searchParams;
   const projectId = Number(sp.project) || null;
   const editId = Number(sp.edit) || null;
-  const [projects, tenders, all] = await Promise.all([
+  const [projects, tenders, all, receiptsAll] = await Promise.all([
     find<any>("projects"),
     find<any>("tenders"),
     find<any>("ca_expenses"),
+    find<any>("documents", { ref_type: "ca_expense" }),
   ]);
+  const receipts = receiptsAll
+    .filter((d) => !projectId || d.project_id === projectId)
+    .sort(
+      (a, b) =>
+        String(b.doc_date ?? "").localeCompare(String(a.doc_date ?? "")) ||
+        b.id - a.id,
+    );
+  const rcptCount = (id: number) =>
+    receiptsAll.filter((d) => d.ref_id === id).length;
+  const caById = new Map(all.map((e) => [e.id, e]));
   const pmap = new Map(projects.map((p) => [p.id, p]));
   const opts = projects.map((p) => ({
     id: p.id,
@@ -41,22 +53,12 @@ export default async function CaExpensesPage({
     .filter((e) => !projectId || e.project_id === projectId)
     .sort((a, b) => b.exp_date.localeCompare(a.exp_date) || b.id - a.id);
   const editing = editId ? all.find((e) => e.id === editId) : undefined;
-  const byProject = projects
-    .map((p) => {
-      const mine = all.filter((e) => e.project_id === p.id);
-      return {
-        p,
-        n: mine.length,
-        total: mine.reduce((s, e) => s + e.amount, 0),
-      };
-    })
-    .filter((x) => x.n > 0);
 
   return (
     <>
       <PageHeader
         title="CA Expenses"
-        subtitle="Chartered accountant fees and charges, recorded project-wise."
+        subtitle="Chartered accountant services (audit, ITR, ROC, turnover certificate and more), recorded project-wise."
         actions={
           <>
             <Link href="/expenses/departmental" className="btn-ghost">
@@ -84,6 +86,7 @@ export default async function CaExpensesPage({
           initial={editing}
           today={today()}
           defaultProject={projectId}
+          savedReceipts={editing ? rcptCount(editing.id) : 0}
         />
         {editing && (
           <div className="mt-3">
@@ -94,39 +97,6 @@ export default async function CaExpensesPage({
         )}
       </Card>
 
-      {byProject.length > 0 && (
-        <Card title="Project-wise total" className="mb-6" pad={false}>
-          <div className="overflow-x-auto">
-            <table className="tbl">
-              <thead>
-                <tr>
-                  <th>Project</th>
-                  <th className="num">Entries</th>
-                  <th className="num">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {byProject.map((x) => (
-                  <tr key={x.p.id}>
-                    <td>
-                      <Link
-                        href={`/expenses/ca?project=${x.p.id}`}
-                        className="link font-medium"
-                      >
-                        {x.p.code}
-                      </Link>{" "}
-                      <span className="text-slate-500">{x.p.name}</span>
-                    </td>
-                    <td className="num">{x.n}</td>
-                    <td className="num font-semibold">{amt(x.total)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      )}
-
       <FilterBar reset="/expenses/ca">
         <SelectField
           label="Project"
@@ -136,6 +106,83 @@ export default async function CaExpensesPage({
           options={opts.map((o) => ({ value: o.id, label: o.label }))}
         />
       </FilterBar>
+
+      <Card
+        title="Payment receipt history (project-wise)"
+        className="mb-6"
+        pad={false}
+      >
+        {receipts.length === 0 ? (
+          <Empty>
+            No receipts uploaded yet. Add them in the form above (up to 9 per
+            entry).
+          </Empty>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Project</th>
+                  <th>Department</th>
+                  <th>CA entry</th>
+                  <th>Remarks</th>
+                  <th>File</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {receipts.map((d) => (
+                  <tr key={d.id}>
+                    <td className="whitespace-nowrap">
+                      {d.doc_date ? fmtDate(d.doc_date) : "—"}
+                    </td>
+                    <td>
+                      {pmap.get(d.project_id)?.code ?? "—"}
+                      <div className="text-xs text-slate-500">
+                        {pmap.get(d.project_id)?.name}
+                      </div>
+                    </td>
+                    <td className="font-medium">{d.department ?? "—"}</td>
+                    <td className="text-xs text-slate-500">
+                      {caById.get(d.ref_id)
+                        ? `${fmtDate(caById.get(d.ref_id).exp_date)} · ${caById.get(d.ref_id).ca_name}`
+                        : "—"}
+                    </td>
+                    <td className="text-xs text-slate-500">
+                      {d.remarks ?? ""}
+                    </td>
+                    <td>
+                      <a
+                        href={`/api/files/${d.id}`}
+                        target="_blank"
+                        className="link text-xs"
+                      >
+                        {d.original_name}
+                      </a>
+                    </td>
+                    <td className="whitespace-nowrap text-right">
+                      {caById.get(d.ref_id) && (
+                        <Link
+                          href={`/expenses/ca?edit=${d.ref_id}`}
+                          className="link mr-3 text-xs"
+                        >
+                          Entry
+                        </Link>
+                      )}
+                      <DeleteButton
+                        action={deleteDocument}
+                        id={d.id}
+                        message="Delete this receipt?"
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
 
       <Card title="Records" pad={false}>
         {rows.length === 0 ? (
@@ -148,9 +195,9 @@ export default async function CaExpensesPage({
                   <th>Date</th>
                   <th>Project</th>
                   <th>CA / firm</th>
-                  <th>Work</th>
+                  <th>Services</th>
                   <th className="num">% of estimate</th>
-                  <th className="num">Amount</th>
+                  <th className="num">Total</th>
                   <th>Mode / ref.</th>
                   <th />
                 </tr>
@@ -166,16 +213,33 @@ export default async function CaExpensesPage({
                       </div>
                     </td>
                     <td className="font-medium">{e.ca_name}</td>
-                    <td>
-                      {e.work ?? "—"}
-                      {e.particulars && (
-                        <div className="text-xs text-slate-500">
-                          {e.particulars}
+                    <td className="text-xs">
+                      {(
+                        e.rows ?? [
+                          {
+                            key: "old",
+                            label: e.work ?? "CA expense",
+                            amount: e.amount,
+                            remark: e.particulars,
+                          },
+                        ]
+                      ).map((r: any) => (
+                        <div key={r.key}>
+                          <b>{r.label}</b>: {amt(r.amount)}
+                          {r.remark ? (
+                            <span className="text-slate-400">
+                              {" "}
+                              · {r.remark}
+                            </span>
+                          ) : null}
                         </div>
-                      )}
+                      ))}
                       {e.remarks && (
-                        <div className="text-xs text-slate-400">
-                          {e.remarks}
+                        <div className="mt-1 text-slate-400">{e.remarks}</div>
+                      )}
+                      {rcptCount(e.id) > 0 && (
+                        <div className="mt-1 text-blue-600">
+                          {rcptCount(e.id)} receipt(s) attached
                         </div>
                       )}
                     </td>

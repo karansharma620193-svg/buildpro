@@ -9,6 +9,17 @@ export const DEPT_HEADS = [
 ] as const;
 export type DeptRow = { key: string; label: string; pct: number; amount: number; person: string | null; where: string | null };
 
+/** CA services, in the order of the client's sheet (ITR appears twice there). The last row of the form is a free "Other" line. */
+export const CA_SERVICES = [
+  { key: 'audit_ind', label: 'Audit - Individual' },
+  { key: 'itr', label: 'ITR' },
+  { key: 'company_audit', label: 'Company Audit' },
+  { key: 'roc', label: 'ROC' },
+  { key: 'itr2', label: 'ITR' },
+  { key: 'turnover', label: 'Turnover Certificate' },
+] as const;
+export type CaRow = { key: string; label: string; amount: number; pct: number; remark: string | null };
+
 export const CA_WORK = ['Audit', 'GST return / filing', 'Income tax / TDS', 'ROC / company matters', 'Consultancy', 'Registration / licence', 'Other'] as const;
 
 export const DEV_HEADS = ['Site development', 'Land levelling / filling', 'Approach road', 'Boundary wall / fencing', 'Temporary electricity', 'Temporary water', 'Site office / shed', 'Other'] as const;

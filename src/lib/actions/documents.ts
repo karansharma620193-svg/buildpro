@@ -13,13 +13,7 @@ export async function uploadDocument(_p: ActionState, fd: FormData): Promise<Act
   if (!projectId || !(await byId('projects', projectId))) return fail('Select the project.');
   const file = fd.get('file');
   if (!file || typeof file === 'string' || file.size === 0) return fail('Choose a file to upload.');
-  const err = await saveUpload(file, {
-    project_id: projectId,
-    kind: str(fd, 'kind'),
-    title: nul(str(fd, 'title')),
-    remarks: nul(str(fd, 'remarks')),
-    uploaded_by: user.name,
-  });
+  const err = await saveUpload(file, { project_id: projectId, kind: str(fd, 'kind'), title: nul(str(fd, 'title')), remarks: nul(str(fd, 'remarks')), uploaded_by: user.name });
   if (err) return fail(err);
   refresh('/documents');
   return ok('File uploaded');
@@ -28,6 +22,6 @@ export async function uploadDocument(_p: ActionState, fd: FormData): Promise<Act
 export async function deleteDocument(_p: ActionState, fd: FormData): Promise<ActionState> {
   if (!(await writer())) return fail(NO_WRITE);
   await deleteDocs({ id: optId(fd, 'id') });
-  refresh('/documents');
+  refresh('/documents', '/expenses/ca');
   return ok();
 }

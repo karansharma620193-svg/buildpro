@@ -20,14 +20,14 @@ const REF_LABEL: Record<string, string> = {
   receipt: "Client receipt",
   stock_move: "Stock purchase",
   bill: "Vendor bill",
+  ca_expense: "CA expense",
 };
 const TONE: Record<string, any> = {
   GST_BILL: "blue",
   CHALLAN: "amber",
+  CA_RECEIPT: "blue",
   BILL_COPY: "green",
   ROYALTY_CHALLAN: "red",
-  STONE_CHALLAN: "slate",
-  SAND_CHALLAN: "amber",
 };
 
 export default async function DocumentsPage({
@@ -42,7 +42,9 @@ export default async function DocumentsPage({
   const filt: any = {};
   if (projectId) filt.project_id = projectId;
   if (sp.kind && DOC_KINDS[sp.kind]) filt.kind = sp.kind;
+  const hideImportant = (x: any) => x.kind !== "IMPORTANT";
   const docs = (await find<any>("documents", filt))
+    .filter(hideImportant)
     .sort((a, b) => b.id - a.id)
     .slice(0, 300);
   const kb = (n: number) =>
@@ -62,7 +64,7 @@ export default async function DocumentsPage({
     <>
       <PageHeader
         title="Bill copies, challans & GST bills"
-        subtitle="Project-wise storage of vendor bill copies, royalty challans, stone challans, sand challans, challans, GST bills and other papers (PDF / JPG / PNG, up to 8 MB)."
+        subtitle="Project-wise storage of vendor bill copies, royalty challans, challans, GST bills and other papers (PDF / JPG / PNG, up to 8 MB)."
       />
       <Card title="Upload a file" className="mb-6">
         <ActionForm action={uploadDocument} submitLabel="Upload" resetOnSuccess>
@@ -81,12 +83,16 @@ export default async function DocumentsPage({
             <SelectField
               label="Type"
               name="kind"
-              options={Object.entries(DOC_KINDS).map(([v, l]) => ({
-                value: v,
-                label: l,
-              }))}
+              options={Object.entries(DOC_KINDS)
+                .filter(([v]) => v !== "IMPORTANT")
+                .map(([v, l]) => ({ value: v, label: l }))}
             />
             <Field label="Title / bill no." name="title" />
+            <Field
+              label="Other remarks"
+              name="remarks"
+              className="lg:col-span-5"
+            />
             <label className="block lg:col-span-2">
               <span className="label">File</span>
               <input
@@ -97,9 +103,6 @@ export default async function DocumentsPage({
                 className="input"
               />
             </label>
-            <div className="sm:col-span-2 lg:col-span-5">
-              <Field label="Other remarks (optional)" name="remarks" />
-            </div>
           </div>
         </ActionForm>
       </Card>
@@ -116,10 +119,9 @@ export default async function DocumentsPage({
           name="kind"
           placeholder="All types"
           defaultValue={sp.kind ?? ""}
-          options={Object.entries(DOC_KINDS).map(([v, l]) => ({
-            value: v,
-            label: l,
-          }))}
+          options={Object.entries(DOC_KINDS)
+            .filter(([v]) => v !== "IMPORTANT")
+            .map(([v, l]) => ({ value: v, label: l }))}
         />
       </FilterBar>
       {docs.length === 0 ? (
@@ -144,7 +146,6 @@ export default async function DocumentsPage({
                   <tr>
                     <th>Type</th>
                     <th>Title / file</th>
-                    <th>Remarks</th>
                     <th>Linked to</th>
                     <th>Uploaded</th>
                     <th className="num">Size</th>
@@ -164,9 +165,16 @@ export default async function DocumentsPage({
                         <div className="text-xs text-slate-400">
                           {d.original_name}
                         </div>
-                      </td>
-                      <td className="max-w-xs whitespace-pre-wrap break-words">
-                        {d.remarks || "—"}
+                        {d.department && (
+                          <div className="text-xs text-slate-500">
+                            Dept: {d.department}
+                          </div>
+                        )}
+                        {d.remarks && (
+                          <div className="text-xs text-slate-500">
+                            Remarks: {d.remarks}
+                          </div>
+                        )}
                       </td>
                       <td>
                         {d.ref_type
