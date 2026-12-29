@@ -47,7 +47,7 @@ const NAV: {
       { href: "/projects", label: "Projects / Sites", icon: FolderKanban },
       {
         href: "/tenders",
-        label: "Tender & MB History  Rate contract",
+        label: "Tender & MB History/Payment History  ",
         icon: Gavel,
       },
       { href: "/inventory", label: "Material Inventory", icon: Boxes },
