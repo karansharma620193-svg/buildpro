@@ -2,7 +2,13 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { PART_LABELS, partsOf, type PaymentPart } from "@/lib/paymentParts";
+import { Plus, Trash2 } from "lucide-react";
+import {
+  PART_LABELS,
+  PAYMENT_PART_COUNT,
+  partsOf,
+  type PaymentPart,
+} from "@/lib/paymentParts";
 
 const STATUSES = ["Planning", "Active", "On Hold", "Maintenance", "Completed"];
 
@@ -21,15 +27,31 @@ export function StatusFields({
   parts?: PaymentPart[];
 }) {
   const [s, setS] = useState(status);
-  const [rows, setRows] = useState(() =>
-    partsOf(parts).map((p) => ({
-      amount: p.amount ? String(p.amount) : "",
-      date: p.date ?? "",
-    })),
-  );
+  // Start with the saved payments only, or one empty row for a new project.
+  const [rows, setRows] = useState(() => {
+    const saved = (parts ?? partsOf(undefined))
+      .filter((p) => p.amount > 0 || p.date)
+      .map((p, i) => ({
+        key: i,
+        amount: p.amount ? String(p.amount) : "",
+        date: p.date ?? "",
+      }));
+    return saved.length ? saved : [{ key: 0, amount: "", date: "" }];
+  });
   const total = rows.reduce((a, r) => a + (Number(r.amount) || 0), 0);
-  const setRow = (i: number, k: "amount" | "date", v: string) =>
-    setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const setRow = (key: number, k: "amount" | "date", v: string) =>
+    setRows((r) => r.map((x) => (x.key === key ? { ...x, [k]: v } : x)));
+  const addRow = () =>
+    setRows((r) => [
+      ...r,
+      { key: Math.max(...r.map((x) => x.key)) + 1, amount: "", date: "" },
+    ]);
+  const removeRow = (key: number) =>
+    setRows((r) =>
+      r.length > 1
+        ? r.filter((x) => x.key !== key)
+        : [{ key: key + 1, amount: "", date: "" }],
+    );
   return (
     <>
       <div>
@@ -106,7 +128,7 @@ export function StatusFields({
               Payment parts{" "}
               <span className="font-normal text-sky-800">
                 ({s === "Maintenance" ? "maintenance" : "project"} payment is
-                received in up to 7 parts)
+                received in up to {PAYMENT_PART_COUNT} parts)
               </span>
             </p>
             <p className="text-sm text-sky-900">
@@ -117,13 +139,13 @@ export function StatusFields({
             </p>
           </div>
           <div className="grid gap-3">
-            {PART_LABELS.map((label, i) => (
+            {rows.map((row, i) => (
               <div
-                key={label}
-                className="grid items-end gap-3 sm:grid-cols-[9rem_1fr_1fr]"
+                key={row.key}
+                className="grid items-end gap-3 sm:grid-cols-[9rem_1fr_1fr_6rem]"
               >
                 <div className="pb-2 text-sm font-medium text-slate-700">
-                  {label}
+                  {PART_LABELS[i]}
                 </div>
                 <div>
                   <label className="label" htmlFor={`part_amount_${i + 1}`}>
@@ -136,8 +158,8 @@ export function StatusFields({
                     min={0}
                     step="any"
                     className="input"
-                    value={rows[i].amount}
-                    onChange={(e) => setRow(i, "amount", e.target.value)}
+                    value={row.amount}
+                    onChange={(e) => setRow(row.key, "amount", e.target.value)}
                   />
                 </div>
                 <div>
@@ -149,13 +171,30 @@ export function StatusFields({
                     name={`part_date_${i + 1}`}
                     type="date"
                     className="input"
-                    value={rows[i].date}
-                    onChange={(e) => setRow(i, "date", e.target.value)}
+                    value={row.date}
+                    onChange={(e) => setRow(row.key, "date", e.target.value)}
                   />
                 </div>
+                <button
+                  type="button"
+                  onClick={() => removeRow(row.key)}
+                  className="mb-2 flex items-center gap-1 text-sm text-red-600 hover:text-red-800"
+                >
+                  <Trash2 className="h-4 w-4" /> Remove
+                </button>
               </div>
             ))}
           </div>
+          {rows.length < PAYMENT_PART_COUNT && (
+            <button
+              type="button"
+              onClick={addRow}
+              className="btn-ghost btn-sm mt-3"
+            >
+              <Plus className="h-3.5 w-3.5" /> Add payment ({rows.length}/
+              {PAYMENT_PART_COUNT})
+            </button>
+          )}
         </div>
       )}
     </>

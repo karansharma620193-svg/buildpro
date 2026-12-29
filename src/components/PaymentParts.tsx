@@ -1,8 +1,8 @@
 import { Card } from "@/components/ui";
-import { PART_LABELS, partsOf, partsTotal } from "@/lib/paymentParts";
+import { partLabel, partsOf, partsTotal } from "@/lib/paymentParts";
 import { amt, fmtDate } from "@/lib/utils";
 
-/** Read-only table of the 7 payment parts of a site. Renders nothing when none were entered. */
+/** Read-only table of a site's payment parts. Lists only the entered ones; renders nothing when none were. */
 export default function PaymentParts({
   raw,
   title = "Payment parts",
@@ -13,7 +13,8 @@ export default function PaymentParts({
   className?: string;
 }) {
   const parts = partsOf(raw);
-  if (!parts.some((p) => p.amount > 0 || p.date)) return null;
+  const entered = parts.filter((p) => p.amount > 0 || p.date);
+  if (entered.length === 0) return null;
   return (
     <Card title={title} className={className} pad={false}>
       <div className="overflow-x-auto">
@@ -26,12 +27,9 @@ export default function PaymentParts({
             </tr>
           </thead>
           <tbody>
-            {parts.map((p, i) => (
-              <tr
-                key={p.no}
-                className={p.amount > 0 || p.date ? "" : "text-slate-400"}
-              >
-                <td className="font-medium">{PART_LABELS[i]}</td>
+            {entered.map((p) => (
+              <tr key={p.no}>
+                <td className="font-medium">{partLabel(p.no)}</td>
                 <td>{p.date ? fmtDate(p.date) : "—"}</td>
                 <td className="num">{p.amount > 0 ? amt(p.amount) : "—"}</td>
               </tr>

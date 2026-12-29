@@ -14,11 +14,7 @@ export const qtyFmt = (n: number | null | undefined) => numFmt.format(n ?? 0);
 
 /** Compact INR: ₹1.25 Cr / ₹4.50 L / ₹12,300 */
 export function inrShort(n: number) {
-  const a = Math.abs(n);
-  const s = n < 0 ? '-' : '';
-  if (a >= 1e7) return `${s}₹${(a / 1e7).toFixed(2)} Cr`;
-  if (a >= 1e5) return `${s}₹${(a / 1e5).toFixed(2)} L`;
-  return `${s}₹${numFmt.format(a)}`;
+  return inrFull(n);
 }
 
 const TZ = process.env.APP_TIMEZONE || 'Asia/Kolkata';
@@ -192,3 +188,5 @@ export const fmtHours = (h: number) => `${Math.floor(h)}h ${String(Math.round((h
 export function rankBidders<T extends { id: number; quoted_amount: number }>(bidders: T[]) {
   return [...bidders].sort((a, b) => a.quoted_amount - b.quoted_amount || a.id - b.id).map((b, i) => ({ ...b, rank: i + 1 }));
 }
+export const inrFull = (n: number) =>
+  (n < 0 ? '-₹' : '₹') + Math.abs(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });

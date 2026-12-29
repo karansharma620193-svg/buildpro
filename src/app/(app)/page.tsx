@@ -214,9 +214,17 @@ export default async function Dashboard({
                   [
                     ["Material", sel.material_cost],
                     ["Labour", sel.labour_cost],
-                    ["Subcontract", sel.subcontract_cost],
+                    [
+                      "Subcontract (bills and rate contracts)",
+                      sel.subcontract_cost,
+                    ],
                     ["Equipment / JCB / transport", sel.equipment_cost],
-                    ["Other expenses", sel.other_cost],
+                    ["Site expenses", sel.site_expense_cost],
+                    ["Vendor bills (other)", sel.vendor_other_cost],
+                    ["Departmental office expenses", sel.dept_cost],
+                    ["Development expenses", sel.dev_cost],
+                    ["CA expenses (project entries)", sel.ca_cost],
+                    ["Maintenance costs", sel.maint_cost],
                   ] as [string, number][]
                 ).map(([l, v]) => (
                   <tr key={l}>
@@ -279,6 +287,61 @@ export default async function Dashboard({
           }
         />
       </div>
+
+      <Card title="Cost heads (all projects)" className="mt-6" pad={false}>
+        <div className="overflow-x-auto">
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>Cost head</th>
+                <th className="num">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(
+                [
+                  ["Material", "material_cost"],
+                  ["Labour (attendance and labour bills)", "labour_cost"],
+                  [
+                    "Subcontract (bills and rate contracts)",
+                    "subcontract_cost",
+                  ],
+                  ["Equipment / JCB / transport", "equipment_cost"],
+                  ["Site expenses", "site_expense_cost"],
+                  ["Vendor bills (other)", "vendor_other_cost"],
+                  ["Departmental office expenses", "dept_cost"],
+                  ["Development expenses", "dev_cost"],
+                  ["CA expenses (project entries)", "ca_cost"],
+                  ["Maintenance costs", "maint_cost"],
+                ] as [string, keyof (typeof d.sites)[number]][]
+              ).map(([l, k]) => (
+                <tr key={k}>
+                  <td>{l}</td>
+                  <td className="num">
+                    {amt(d.sites.reduce((a, s) => a + (s[k] as number), 0))}
+                  </td>
+                </tr>
+              ))}
+              {d.unassigned.ca > 0 && (
+                <tr>
+                  <td>CA expenses (no project)</td>
+                  <td className="num">{amt(d.unassigned.ca)}</td>
+                </tr>
+              )}
+              {d.unassigned.bills > 0 && (
+                <tr>
+                  <td>Vendor bill lines with no project</td>
+                  <td className="num">{amt(d.unassigned.bills)}</td>
+                </tr>
+              )}
+              <tr className="font-semibold">
+                <td>Total actual cost</td>
+                <td className="num">{amt(d.totals.actual)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </Card>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         <Card title="Billed vs cost by site">

@@ -26,21 +26,21 @@ export const vendorOptions = async () =>
   (await find<any>('vendors'))
     .map((v) => ({ id: v.id as number, name: v.name as string, category: v.category as string, tds_pct: (v.tds_pct ?? 0) as number, state_code: (v.state_code ?? null) as string | null, gstin: (v.gstin ?? null) as string | null, address: (v.address ?? null) as string | null }))
     .sort((a, b) => a.name.localeCompare(b.name));
-export type Material = { id: number; name: string; unit: string; hsn: string | null; gst_rate: number; category: string; min_stock: number; rate: number };
+export type Material = { id: number; name: string; unit: string; hsn: string | null; gst_rate: number; category: string; min_stock: number; rate: number; steel_type?: string | null; size_mm?: number | null };
 export const materialList = async (): Promise<Material[]> =>
   (await find<Material>('materials')).map((m) => ({ ...m, rate: m.rate ?? 0 })).sort((a, b) => a.name.localeCompare(b.name));
 
 /* ---------- stock (moving-average valuation by replaying the ledger) ---------- */
-export type StockRow = { material_id: number; project_id: number | null; size_mm: number | null; qty: number; value: number; avg: number };
+export type StockRow = { material_id: number; project_id: number | null; qty: number; value: number; avg: number };
 
 export async function stockBalances(materialId?: number): Promise<StockRow[]> {
   const rows = await find<any>('stock_moves', materialId ? { material_id: materialId } : {});
   rows.sort((a, b) => (a.move_date < b.move_date ? -1 : a.move_date > b.move_date ? 1 : a.id - b.id));
-  const map = new Map<string, { material_id: number; project_id: number | null; size_mm: number | null; qty: number; value: number }>();
+  const map = new Map<string, { material_id: number; project_id: number | null; qty: number; value: number }>();
   for (const r of rows) {
-    const key = `${r.material_id}:${r.project_id ?? 'S'}:${r.size_mm ?? '-'}`;
+    const key = `${r.material_id}:${r.project_id ?? 'S'}`;
     let s = map.get(key);
-    if (!s) map.set(key, (s = { material_id: r.material_id, project_id: r.project_id ?? null, size_mm: r.size_mm ?? null, qty: 0, value: 0 }));
+    if (!s) map.set(key, (s = { material_id: r.material_id, project_id: r.project_id ?? null, qty: 0, value: 0 }));
     if (r.qty >= 0) {
       s.qty += r.qty;
       s.value += r.qty * r.rate;
@@ -58,19 +58,15 @@ export async function stockBalances(materialId?: number): Promise<StockRow[]> {
   });
 }
 
-/** Stock of a material at one place. Pass sizeMm for one steel size (null = no size); leave it out for all sizes together. */
-export async function stockAt(materialId: number, projectId: number | null, sizeMm?: number | null): Promise<StockRow> {
-  const rows = (await stockBalances(materialId)).filter((s) => s.project_id === projectId && (sizeMm === undefined || s.size_mm === sizeMm));
-  const qty = sum(rows, (s) => s.qty);
-  const value = sum(rows, (s) => s.value);
-  return { material_id: materialId, project_id: projectId, size_mm: sizeMm ?? null, qty, value, avg: qty > 0 ? value / qty : 0 };
+export async function stockAt(materialId: number, projectId: number | null): Promise<StockRow> {
+  return (await stockBalances(materialId)).find((s) => s.project_id === projectId) ?? { material_id: materialId, project_id: projectId, qty: 0, value: 0, avg: 0 };
 }
 
 export async function lowStock() {
   const mats = (await materialList()).filter((m) => m.min_stock > 0);
   const bal = await stockBalances();
   return mats
-    .map((m) => ({ ...m, qty: sum(bal.filter((b) => b.material_id === m.id && b.project_id === null), (b) => b.qty) }))
+    .map((m) => ({ ...m, qty: bal.find((b) => b.material_id === m.id && b.project_id === null)?.qty ?? 0 }))
     .filter((m) => m.qty < m.min_stock);
 }
 
@@ -81,6 +77,8 @@ export type SiteFinancials = {
   boq_material: number; boq_labour: number; boq_client_value: number;
   income: number; received: number;
   material_cost: number; labour_cost: number; subcontract_cost: number; equipment_cost: number; other_cost: number;
+  /** Parts of other_cost, shown separately on the dashboard. */
+  site_expense_cost: number; vendor_other_cost: number; dept_cost: number; dev_cost: number; ca_cost: number; maint_cost: number;
   budget: number; actual: number; profit: number; margin: number; variance: number;
 };
 
@@ -111,7 +109,10 @@ export async function siteFinancials(opts: { from?: string; to?: string; project
   const out = projects.map((p) => {
     const mine = <T extends Doc>(rows: T[]) => rows.filter((r) => r.project_id === p.id);
     const b = mine(boq);
-    const lines = bills.flatMap((bl) => (bl.lines ?? []).filter((l: any) => l.project_id === p.id && !l.material_id));
+    // Vendor bill lines of this project. GST counts as cost when the bill's input tax credit is not claimed.
+    const bl = bills.flatMap((b) => (b.lines ?? []).filter((l: any) => l.project_id === p.id).map((l: any) => ({ ...l, gst_cost: b.itc_eligible ? 0 : r2(((l.taxable ?? 0) * (l.gst_rate ?? 0)) / 100) })));
+    const head = (h: string) => sum(bl.filter((l: any) => !l.material_id && l.cost_head === h), (l) => l.taxable + l.gst_cost);
+    const lines = bl.filter((l: any) => !l.material_id);
     const boq_material = sum(b, (i) => i.quantity * i.unit_rate);
     const boq_labour = sum(b, (i) => i.quantity * i.labour_rate);
     const s = {
@@ -120,19 +121,22 @@ export async function siteFinancials(opts: { from?: string; to?: string; project
       boq_client_value: sum(b, (i) => i.quantity * (i.client_rate > 0 ? i.client_rate : i.unit_rate + i.labour_rate)),
       income: sum(mine(invoices), (i) => i.gross_amount),
       received: sum(mine(receipts), (r) => r.amount),
-      material_cost: sum(mine(moves), (m) => m.qty * m.rate),
-      labour_cost: sum(mine(att), (a) => a.wage),
-      subcontract_cost: sum(lines.filter((l: any) => l.cost_head === 'Subcontract'), (l) => l.taxable) + sum(mine(contracts), (c) => c.amount),
-      equipment_cost: sum(mine(equipment), (e) => e.amount + (e.itc_eligible ? 0 : e.gst_amount)),
-      other_cost:
-        sum(lines.filter((l: any) => l.cost_head !== 'Subcontract'), (l) => l.taxable) +
-        sum(mine(expenses), (e) => e.amount + (e.itc_eligible ? 0 : (e.cgst ?? 0) + (e.sgst ?? 0) + (e.igst ?? 0))) +
-        sum(mine(deptExp), (e) => e.total) + sum(mine(caExp), (e) => e.amount) + sum(mine(devExp), (e) => e.amount) + sum(mine(maint), (m) => m.amount),
+      material_cost: sum(mine(moves), (m) => m.qty * m.rate) + sum(bl.filter((l: any) => l.material_id), (l) => l.gst_cost),
+      labour_cost: sum(mine(att), (a) => a.wage) + head('Labour'),
+      subcontract_cost: head('Subcontract') + sum(mine(contracts), (c) => c.amount),
+      equipment_cost: sum(mine(equipment), (e) => e.amount + (e.itc_eligible ? 0 : e.gst_amount)) + head('Equipment'),
+      site_expense_cost: sum(mine(expenses), (e) => e.amount + (e.itc_eligible ? 0 : (e.cgst ?? 0) + (e.sgst ?? 0) + (e.igst ?? 0))),
+      vendor_other_cost: sum(lines.filter((l: any) => !['Subcontract', 'Equipment', 'Labour'].includes(l.cost_head)), (l) => l.taxable + l.gst_cost),
+      dept_cost: sum(mine(deptExp), (e) => e.total),
+      dev_cost: sum(mine(devExp), (e) => e.amount),
+      ca_cost: sum(mine(caExp), (e) => e.amount),
+      maint_cost: sum(mine(maint), (m) => m.amount),
     };
+    const s2 = { ...s, other_cost: s.site_expense_cost + s.vendor_other_cost + s.dept_cost + s.dev_cost + s.ca_cost + s.maint_cost };
     const budget = boq_material + boq_labour + s.other_budget;
-    const actual = s.material_cost + s.labour_cost + s.subcontract_cost + s.equipment_cost + s.other_cost;
-    const profit = s.income - actual;
-    return { ...s, budget, actual, profit, margin: s.income > 0 ? (profit / s.income) * 100 : 0, variance: budget - actual } as SiteFinancials;
+    const actual = s2.material_cost + s2.labour_cost + s2.subcontract_cost + s2.equipment_cost + s2.other_cost;
+    const profit = s2.income - actual;
+    return { ...s2, budget, actual, profit, margin: s.income > 0 ? (profit / s.income) * 100 : 0, variance: budget - actual } as SiteFinancials;
   });
   return out.sort((a, b) => Number(a.status === 'Completed') - Number(b.status === 'Completed') || a.code.localeCompare(b.code));
 }
@@ -326,11 +330,17 @@ export async function dashboardData(from: string, to: string) {
     siteFinancials({ from, to }), listInvoices(), listBills(), find<any>('vendor_payments', { bill_id: null }), lowStock(), monthlySeries(from, to),
     find<any>('projects', { status: 'Active' }),
   ]);
-  const t = sumFin(sites);
+  const base = sumFin(sites);
+  // Costs not tied to any project: CA expenses and vendor-bill lines with no project chosen. They still reduce profit.
+  const [caAll, billsAll] = await Promise.all([find<any>('ca_expenses', between('exp_date', from, to)), find<any>('vendor_bills', between('bill_date', from, to))]);
+  const caGeneral = sum(caAll.filter((e) => !e.project_id), (e) => e.amount);
+  const billsGeneral = sum(billsAll.flatMap((b) => (b.lines ?? []).filter((l: any) => !l.project_id && !l.material_id).map((l: any) => ({ ...l, g: b.itc_eligible ? 0 : ((l.taxable ?? 0) * (l.gst_rate ?? 0)) / 100 }))), (l: any) => l.taxable + l.g);
+  const unassigned = { ca: r2(caGeneral), bills: r2(billsGeneral), total: r2(caGeneral + billsGeneral) };
+  const t = { ...base, actual: base.actual + unassigned.total, profit: base.profit - unassigned.total };
   const receivables = ageing(invoices.map((x) => ({ due: x.due_date ?? null, ref: x.inv_date, amount: x.balance })));
   const payables = ageing(bills.map((b) => ({ due: b.due_date ?? null, ref: b.bill_date, amount: b.balance })));
   return {
-    sites, totals: t, receivables, payables: { ...payables, total: Math.max(0, payables.total - sum(pays, (p) => p.amount)) },
+    sites, totals: t, unassigned, receivables, payables: { ...payables, total: Math.max(0, payables.total - sum(pays, (p) => p.amount)) },
     activeProjects: activeProjects.length,
     overdueInvoices: invoices.filter((i) => i.status === 'Overdue').slice(0, 5),
     overdueBills: bills.filter((b) => b.status === 'Overdue').slice(0, 5),

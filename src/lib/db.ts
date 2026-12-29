@@ -43,6 +43,17 @@ async function connect(): Promise<Handle> {
     for (const c of ID_COLLECTIONS) await db.collection(c).createIndex({ id: 1 }, { unique: true, name: 'uniq_id' });
     await db.collection('stock_moves').createIndex({ material_id: 1, project_id: 1, move_date: 1 });
     await db.collection('documents').createIndex({ project_id: 1, kind: 1 });
+    // Speed-ups for the lookups the pages make most (by project, by date, files by document).
+    for (const c of ['boq_items', 'invoices', 'client_receipts', 'equipment_logs', 'bank_transactions', 'rate_contracts', 'maintenance_costs']) {
+      await db.collection(c).createIndex({ project_id: 1 }, { name: 'by_project' });
+    }
+    for (const c of ['expenses', 'dept_expenses', 'ca_expenses', 'dev_expenses']) {
+      await db.collection(c).createIndex({ project_id: 1, exp_date: 1 }, { name: 'by_project_date' });
+    }
+    await db.collection('attendance').createIndex({ project_id: 1, att_date: 1 }, { name: 'by_project_date' });
+    await db.collection('vendor_bills').createIndex({ bill_date: 1 }, { name: 'by_date' });
+    await db.collection('documents').createIndex({ ref_type: 1, ref_id: 1 }, { name: 'by_ref' });
+    await db.collection('document_files').createIndex({ doc_id: 1 }, { name: 'by_doc' });
   })();
   return { db, client, ready };
 }
@@ -56,7 +67,10 @@ async function handle(): Promise<Handle> {
     });
   }
   const h = await g.__bpMongo;
-  await h.ready;
+  // Index creation only needs to finish once; do not make every cold start wait for ~35 createIndex calls.
+  // (Tests use the in-memory DB, whose `ready` is already resolved.)
+  if (!h.client) await h.ready;
+  else h.ready.catch((e) => console.error('index setup failed:', e));
   return h;
 }
 

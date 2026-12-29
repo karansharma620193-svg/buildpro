@@ -12,7 +12,7 @@ type InLine = {
   description?: string; hsn_sac?: string; material_id?: number | null; project_id?: number | null;
   cost_head?: string; qty?: number; unit?: string; rate?: number; gst_rate?: number;
 };
-const HEADS = ['Subcontract', 'Equipment', 'Other'];
+const HEADS = ['Subcontract', 'Labour', 'Equipment', 'Other'];
 
 export async function createBill(_p: ActionState, fd: FormData): Promise<ActionState> {
   const user = await writer();
@@ -94,7 +94,7 @@ export async function createBill(_p: ActionState, fd: FormData): Promise<ActionS
   if (docProject && !(await byId('projects', docProject))) return fail('Bill saved, but the project chosen for the files was not found.');
   const siteId = docProject ?? lines.find((l) => l.project_id)?.project_id ?? null;
   for (const [field, kind] of [['bill_copy', 'BILL_COPY'], ['royalty_challan', 'ROYALTY_CHALLAN'], ['challan', 'CHALLAN'], ['gst_bill', 'GST_BILL']] as const) {
-    const err = await saveUpload(fd.get(field), { project_id: siteId, kind, ref_type: 'bill', ref_id: id, uploaded_by: user.name, pdfOnly: kind === 'BILL_COPY' || kind === 'ROYALTY_CHALLAN' });
+    const err = await saveUpload(fd.get(field), { project_id: siteId, kind, ref_type: 'bill', ref_id: id, uploaded_by: user.name, remarks: nul(str(fd, `${field}_remarks`)), pdfOnly: kind === 'BILL_COPY' || kind === 'ROYALTY_CHALLAN' });
     if (err) {
       refresh('/purchases', '/inventory', '/documents');
       return fail(`Bill saved, but a file was not attached: ${err}`);
@@ -164,7 +164,7 @@ export async function attachBillFile(_p: ActionState, fd: FormData): Promise<Act
   if (!projectId || !(await byId('projects', projectId))) return fail('Select the project to store the file under.');
   const file = fd.get('file');
   if (!file || typeof file === 'string' || file.size === 0) return fail('Choose a PDF file.');
-  const err = await saveUpload(file, { project_id: projectId, kind, ref_type: 'bill', ref_id: bill.id, title: nul(str(fd, 'title')), uploaded_by: user.name, pdfOnly: true });
+  const err = await saveUpload(file, { project_id: projectId, kind, ref_type: 'bill', ref_id: bill.id, title: nul(str(fd, 'title')), remarks: nul(str(fd, 'remarks')), uploaded_by: user.name, pdfOnly: true });
   if (err) return fail(err);
   refresh('/purchases', '/documents');
   return ok('File saved');

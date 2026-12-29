@@ -10,6 +10,7 @@ import {
   SelectField,
   StatCard,
 } from "@/components/ui";
+import type { ActionState } from "@/lib/actions/common";
 import { deleteExpense, saveExpense } from "@/lib/actions/expenses";
 import { find } from "@/lib/db";
 import { projectOptions, vendorOptions } from "@/lib/queries";
@@ -25,6 +26,8 @@ import {
 export const metadata = { title: "Site Expenses" };
 const CATS = [
   "Site Overheads",
+  "Hardware",
+
   "Transport",
   "Fuel",
   "Equipment Rent",
@@ -41,6 +44,19 @@ const CATS = [
   "Office",
   "Miscellaneous",
 ];
+
+// Size in mm (for hardware / steel) is saved at the start of the remarks.
+const SIZE_RE = /^([\d.]+) mm(?: · |$)/;
+
+async function saveWithSize(prev: ActionState, fd: FormData) {
+  "use server";
+  const size = String(fd.get("size_mm") ?? "").trim();
+  if (size) {
+    const text = String(fd.get("remarks") ?? "").trim();
+    fd.set("remarks", text ? `${size} mm · ${text}` : `${size} mm`);
+  }
+  return saveExpense(prev, fd);
+}
 
 export default async function ExpensesPage({
   searchParams,
@@ -126,7 +142,7 @@ export default async function ExpensesPage({
       <Card title={editing ? "Edit expense" : "Add expense"} className="mb-6">
         <ActionForm
           key={editing?.id ?? "new"}
-          action={saveExpense}
+          action={saveWithSize}
           resetOnSuccess={!editing}
           submitLabel={editing ? "Save expense" : "Add expense"}
           footer={
@@ -201,9 +217,18 @@ export default async function ExpensesPage({
               defaultValue={editing?.ref}
             />
             <Field
+              label="Size (mm) · hardware / steel"
+              name="size_mm"
+              type="number"
+              step="any"
+              min={0.1}
+              placeholder="e.g. 12"
+              defaultValue={editing?.remarks?.match(SIZE_RE)?.[1]}
+            />
+            <Field
               label="Remarks"
               name="remarks"
-              defaultValue={editing?.remarks}
+              defaultValue={editing?.remarks?.replace(SIZE_RE, "")}
               className="lg:col-span-3"
             />
             <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-600">
