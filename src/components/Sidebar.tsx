@@ -46,7 +46,11 @@ const NAV: {
     items: [
       { href: "/projects", label: "Projects / Sites", icon: FolderKanban },
       { href: "/boq", label: "BOQ & Estimates", icon: ClipboardList },
-      { href: "/tenders", label: "Tender L1", icon: Gavel },
+      {
+        href: "/tenders",
+        label: "Tender & MB History  Rate contract",
+        icon: Gavel,
+      },
       { href: "/quotations", label: "Quotations", icon: FileText },
       { href: "/management-plan", label: "Management Plan", icon: Wrench },
     ],
@@ -91,7 +95,11 @@ const NAV: {
     items: [
       { href: "/clients", label: "Clients", icon: Building2 },
       { href: "/vendors", label: "Vendors & Subcontractors", icon: Truck },
-      { href: "/vendors/contracts", label: "Rate Contracts", icon: ScrollText },
+      {
+        href: "/vendors/contracts",
+        label: "Contract rate Decide and Advance",
+        icon: ScrollText,
+      },
       { href: "/settings", label: "Settings", icon: Settings },
     ],
   },
