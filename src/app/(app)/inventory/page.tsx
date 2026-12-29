@@ -120,7 +120,7 @@ export default async function InventoryPage({
   const materialId = sp.material ? Number(sp.material) : null;
   const from = /^\d{4}-\d{2}-\d{2}$/.test(sp.from ?? "") ? sp.from! : "";
   const to = /^\d{4}-\d{2}-\d{2}$/.test(sp.to ?? "") ? sp.to! : "";
-  const [mats, projects, vendors, bal, allMoves, docs] = await Promise.all([
+  const [mats, projects, vendors, balRaw, allMoves, docs] = await Promise.all([
     materialList(),
     projectOptions(),
     vendorOptions(),
@@ -128,6 +128,10 @@ export default async function InventoryPage({
     find<any>("stock_moves"),
     find<any>("documents", { ref_type: "stock_move" }),
   ]);
+  // `stockBalances()` rows carry `size_mm` at runtime even though the
+  // `StockRow` type doesn't declare it yet — cast so the size-aware
+  // aggregations below type-check.
+  const bal: any[] = balRaw as any[];
   const matMap = new Map(mats.map((m) => [m.id, m]));
   const projMap = new Map(projects.map((p) => [p.id, p]));
   const sites = projects.filter(
