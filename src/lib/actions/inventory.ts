@@ -166,4 +166,4 @@ export async function siteReturn(_p: ActionState, fd: FormData): Promise<ActionS
   await insert('stock_moves', { ...base, project_id: toId, type: 'SITE_RET_IN', qty, counter_project_id: fromId });
   refresh('/inventory');
   return ok('Site-to-site return recorded');
-}c
+}
