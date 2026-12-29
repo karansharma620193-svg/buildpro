@@ -1,10 +1,11 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { byId, insert, remove, updateOne } from '../db';
+import { byId, count, insert, remove, updateOne } from '../db';
 import { writer } from '../auth';
-import { CA_WORK, DEPT_HEADS, DEV_HEADS, amountPct, pctAmount, type DeptRow } from '../deptExp';
+import { CA_SERVICES, DEPT_HEADS, DEV_HEADS, amountPct, pctAmount, type CaRow, type DeptRow } from '../deptExp';
 import { PAYMENT_MODES } from '../utils';
+import { MAX_CA_RECEIPTS, checkUpload, deleteDocs, saveUpload } from '../files';
 import { fail, isDate, NO_WRITE, nul, num, ok, optId, refresh, str, type ActionState } from './common';
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -45,37 +46,66 @@ export async function deleteDeptExpense(_p: ActionState, fd: FormData): Promise<
   return ok();
 }
 
-/** One CA (chartered accountant) expense for a project. The amount may be typed directly or worked out from a % of the estimate cost. */
+/** CA expenses of a project: one amount per service (Audit, ITR, Company Audit, ROC, Turnover Certificate, Other), saved as one sheet. */
 export async function saveCaExpense(_p: ActionState, fd: FormData): Promise<ActionState> {
-  if (!(await writer())) return fail(NO_WRITE);
-  const projectId = optId(fd, 'project_id');
-  if (!projectId || !(await byId('projects', projectId))) return fail('Select the project.');
+  const user = await writer();
+  if (!user) return fail(NO_WRITE);
+  // CA expenses are no longer tied to a project; an entry saved earlier keeps the project it already had.
+  const editId = optId(fd, 'id');
+  const projectId: number | null = editId ? ((await byId<any>('ca_expenses', editId))?.project_id ?? null) : null;
   const date = str(fd, 'exp_date');
   if (!isDate(date)) return fail('Enter a valid date.');
   const caName = str(fd, 'ca_name');
   if (!caName) return fail('Enter the CA / firm name.');
-  const work = str(fd, 'work');
-  if (work && !(CA_WORK as readonly string[]).includes(work)) return fail('Select a valid type of work.');
   const estimate = Math.max(0, num(fd, 'estimate_cost'));
-  const amount = Math.max(0, num(fd, 'amount'));
-  if (!(amount > 0)) return fail('Enter the CA expense amount.');
   const mode = str(fd, 'paid_mode') || 'Bank';
   if (!(PAYMENT_MODES as readonly string[]).includes(mode)) return fail('Select a valid payment mode.');
+  const rows: CaRow[] = [];
+  for (const sv of [...CA_SERVICES, { key: 'other', label: 'Other' }]) {
+    const amount = Math.max(0, num(fd, `ca_${sv.key}_amount`));
+    const remark = str(fd, `ca_${sv.key}_remark`);
+    const label = sv.key === 'other' ? str(fd, 'ca_other_name') || 'Other' : sv.label;
+    if (!(amount > 0)) continue;
+    rows.push({ key: sv.key, label, amount, pct: amountPct(estimate, amount), remark: nul(remark) });
+  }
+  if (rows.length === 0) return fail('Enter the amount for at least one service.');
+  const total = r2(rows.reduce((t, r) => t + r.amount, 0));
   const p = {
-    project_id: projectId, exp_date: date, ca_name: caName, work: nul(work), particulars: nul(str(fd, 'particulars')),
-    estimate_cost: estimate, pct: amountPct(estimate, amount), amount, paid_mode: mode, ref: nul(str(fd, 'ref')), remarks: nul(str(fd, 'remarks')),
+    project_id: projectId, exp_date: date, ca_name: caName, rows, estimate_cost: estimate, pct: amountPct(estimate, total), amount: total,
+    paid_mode: mode, ref: nul(str(fd, 'ref')), remarks: nul(str(fd, 'remarks')),
   };
   const id = optId(fd, 'id');
+
+  // Payment receipts (date + department + file), up to 9 per entry. Checked first so a bad file saves nothing.
+  const slots: { i: number; file: File; date: string; dept: string | null; remarks: string | null }[] = [];
+  for (let i = 0; i < MAX_CA_RECEIPTS; i++) {
+    const file = fd.get(`rcpt_file_${i}`);
+    if (!file || typeof file === 'string' || file.size === 0) continue;
+    const err = await checkUpload(file);
+    if (err) return fail(err);
+    const rd = str(fd, `rcpt_date_${i}`) || date;
+    if (!isDate(rd)) return fail(`Receipt ${i + 1}: enter a valid date.`);
+    slots.push({ i, file, date: rd, dept: nul(str(fd, `rcpt_dept_${i}`)), remarks: nul(str(fd, `rcpt_remarks_${i}`)) });
+  }
+  const existing = id ? await count('documents', { ref_type: 'ca_expense', ref_id: id }) : 0;
+  if (existing + slots.length > MAX_CA_RECEIPTS) return fail(`Only ${MAX_CA_RECEIPTS} receipts can be stored per entry (${existing} already saved).`);
+
+  const saved = id ?? (await insert('ca_expenses', p));
   if (id) await updateOne('ca_expenses', id, p);
-  else await insert('ca_expenses', p);
-  refresh('/expenses/ca');
+  for (const s of slots) {
+    const err = await saveUpload(s.file, { project_id: projectId, kind: 'CA_RECEIPT', ref_type: 'ca_expense', ref_id: saved, title: `${caName} · receipt`, doc_date: s.date, department: s.dept, remarks: s.remarks, uploaded_by: user.name });
+    if (err) return fail(`Entry saved, but receipt ${s.i + 1} was not attached: ${err}`);
+  }
+  refresh('/expenses/ca', '/documents');
   redirect('/expenses/ca');
 }
 
 export async function deleteCaExpense(_p: ActionState, fd: FormData): Promise<ActionState> {
   if (!(await writer())) return fail(NO_WRITE);
-  await remove('ca_expenses', { id: optId(fd, 'id') });
-  refresh('/expenses/ca');
+  const id = optId(fd, 'id');
+  await remove('ca_expenses', { id });
+  await deleteDocs({ ref_type: 'ca_expense', ref_id: id });
+  refresh('/expenses/ca', '/documents');
   return ok();
 }
 

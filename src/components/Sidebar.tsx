@@ -45,30 +45,38 @@ const NAV: {
     title: "Projects",
     items: [
       { href: "/projects", label: "Projects / Sites", icon: FolderKanban },
-      { href: "/boq", label: "BOQ & Estimates", icon: ClipboardList },
       {
         href: "/tenders",
         label: "Tender & MB History  Rate contract",
         icon: Gavel,
       },
+      { href: "/inventory", label: "Material Inventory", icon: Boxes },
+      {
+        href: "/vendors/contracts",
+        label: "Contract rate Decide and Advance",
+        icon: ScrollText,
+      },
+
+      { href: "/vendors", label: "Vendors & Subcontractors", icon: Truck },
+      { href: "/expenses", label: "Site Expenses", icon: Wallet },
+      { href: "/purchases", label: "Vendor Bills", icon: ShoppingCart },
+      { href: "/expenses/equipment", label: "JCB / Equipment", icon: Tractor },
+      { href: "/bank", label: "Bank Transactions", icon: Landmark },
       { href: "/quotations", label: "Quotations", icon: FileText },
+      { href: "/boq", label: "BOQ & Estimates", icon: ClipboardList },
+
       { href: "/management-plan", label: "Management Plan", icon: Wrench },
     ],
   },
   {
     title: "Operations",
-    items: [
-      { href: "/inventory", label: "Material Inventory", icon: Boxes },
-      { href: "/labour", label: "Labour & Wages", icon: HardHat },
-    ],
+    items: [{ href: "/labour", label: "Labour & Wages", icon: HardHat }],
   },
   {
     title: "Accounts",
     items: [
       { href: "/billing", label: "Client Billing", icon: Receipt },
-      { href: "/purchases", label: "Vendor Bills", icon: ShoppingCart },
-      { href: "/expenses", label: "Site Expenses", icon: Wallet },
-      { href: "/expenses/equipment", label: "JCB / Equipment", icon: Tractor },
+
       {
         href: "/expenses/departmental",
         label: "Departmental Office Exp.",
@@ -80,7 +88,7 @@ const NAV: {
         label: "Development Expenses",
         icon: Hammer,
       },
-      { href: "/bank", label: "Bank Transactions", icon: Landmark },
+
       { href: "/documents", label: "Bill copies & challans", icon: FileStack },
       {
         href: "/important-files",
@@ -94,12 +102,7 @@ const NAV: {
     title: "Masters",
     items: [
       { href: "/clients", label: "Clients", icon: Building2 },
-      { href: "/vendors", label: "Vendors & Subcontractors", icon: Truck },
-      {
-        href: "/vendors/contracts",
-        label: "Contract rate Decide and Advance",
-        icon: ScrollText,
-      },
+
       { href: "/settings", label: "Settings", icon: Settings },
     ],
   },

@@ -33,18 +33,12 @@ function F({
 
 /** CA expenses of one project: one amount per service. The % of the estimate cost is worked out for each row. */
 export default function CaExpenseForm({
-  projects,
-  estimates,
   initial,
   today,
-  defaultProject,
   savedReceipts = 0,
 }: {
-  projects: { id: number; label: string }[];
-  estimates: Record<number, number>;
   initial?: any;
   today: string;
-  defaultProject?: number | null;
   savedReceipts?: number;
 }) {
   const room = Math.max(0, 9 - savedReceipts);
@@ -64,15 +58,7 @@ export default function CaExpenseForm({
         ]
       : []);
   const keys = [...CA_SERVICES.map((s) => s.key), "other"] as string[];
-  const [projectId, setProjectId] = useState(
-    String(initial?.project_id ?? defaultProject ?? ""),
-  );
-  const [est, setEst] = useState(
-    String(
-      initial?.estimate_cost ??
-        (defaultProject ? (estimates[defaultProject] ?? "") : ""),
-    ),
-  );
+  const [est, setEst] = useState(String(initial?.estimate_cost ?? ""));
   const [amts, setAmts] = useState<string[]>(() =>
     keys.map((k) => String(saved.find((r) => r.key === k)?.amount || "")),
   );
@@ -92,26 +78,6 @@ export default function CaExpenseForm({
     >
       {initial && <input type="hidden" name="id" value={initial.id} />}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <F label="Project *" className="lg:col-span-2">
-          <select
-            name="project_id"
-            required
-            className={inp}
-            value={projectId}
-            onChange={(e) => {
-              setProjectId(e.target.value);
-              const v = estimates[Number(e.target.value)];
-              if (v) setEst(String(v));
-            }}
-          >
-            <option value="">— Select —</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-        </F>
         <F label="Date *">
           <input
             name="exp_date"

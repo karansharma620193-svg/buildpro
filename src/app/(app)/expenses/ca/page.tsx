@@ -1,18 +1,10 @@
 import Link from "next/link";
 import { DeleteButton } from "@/components/forms";
 import CaExpenseForm from "@/components/CaExpenseForm";
-import {
-  Card,
-  Empty,
-  FilterBar,
-  PageHeader,
-  SelectField,
-  StatCard,
-} from "@/components/ui";
+import { Card, Empty, PageHeader, StatCard } from "@/components/ui";
 import { deleteCaExpense } from "@/lib/actions/deptExpenses";
 import { find } from "@/lib/db";
 import { deleteDocument } from "@/lib/actions/documents";
-import { estimateFor } from "@/lib/deptExp";
 import { amt, fmtDate, inr, today } from "@/lib/utils";
 
 export const metadata = { title: "CA expenses" };
@@ -23,42 +15,29 @@ export default async function CaExpensesPage({
   searchParams: Promise<{ project?: string; edit?: string }>;
 }) {
   const sp = await searchParams;
-  const projectId = Number(sp.project) || null;
   const editId = Number(sp.edit) || null;
-  const [projects, tenders, all, receiptsAll] = await Promise.all([
-    find<any>("projects"),
-    find<any>("tenders"),
+  const [all, receiptsAll] = await Promise.all([
     find<any>("ca_expenses"),
     find<any>("documents", { ref_type: "ca_expense" }),
   ]);
-  const receipts = receiptsAll
-    .filter((d) => !projectId || d.project_id === projectId)
-    .sort(
-      (a, b) =>
-        String(b.doc_date ?? "").localeCompare(String(a.doc_date ?? "")) ||
-        b.id - a.id,
-    );
+  const receipts = [...receiptsAll].sort(
+    (a, b) =>
+      String(b.doc_date ?? "").localeCompare(String(a.doc_date ?? "")) ||
+      b.id - a.id,
+  );
   const rcptCount = (id: number) =>
     receiptsAll.filter((d) => d.ref_id === id).length;
   const caById = new Map(all.map((e) => [e.id, e]));
-  const pmap = new Map(projects.map((p) => [p.id, p]));
-  const opts = projects.map((p) => ({
-    id: p.id,
-    label: `${p.code} · ${p.name}`,
-  }));
-  const estimates = Object.fromEntries(
-    projects.map((p) => [p.id, estimateFor(p, tenders)]),
+  const rows = [...all].sort(
+    (a, b) => b.exp_date.localeCompare(a.exp_date) || b.id - a.id,
   );
-  const rows = all
-    .filter((e) => !projectId || e.project_id === projectId)
-    .sort((a, b) => b.exp_date.localeCompare(a.exp_date) || b.id - a.id);
   const editing = editId ? all.find((e) => e.id === editId) : undefined;
 
   return (
     <>
       <PageHeader
         title="CA Expenses"
-        subtitle="Chartered accountant services (audit, ITR, ROC, turnover certificate and more), recorded project-wise."
+        subtitle="Chartered accountant services (audit, ITR, ROC, turnover certificate and more), recorded with their payment receipts."
         actions={
           <>
             <Link href="/expenses/departmental" className="btn-ghost">
@@ -81,11 +60,8 @@ export default async function CaExpensesPage({
       <Card title={editing ? "Edit entry" : "New CA expense"} className="mb-6">
         <CaExpenseForm
           key={editing?.id ?? "new"}
-          projects={opts}
-          estimates={estimates}
           initial={editing}
           today={today()}
-          defaultProject={projectId}
           savedReceipts={editing ? rcptCount(editing.id) : 0}
         />
         {editing && (
@@ -97,21 +73,7 @@ export default async function CaExpensesPage({
         )}
       </Card>
 
-      <FilterBar reset="/expenses/ca">
-        <SelectField
-          label="Project"
-          name="project"
-          placeholder="All projects"
-          defaultValue={projectId ?? ""}
-          options={opts.map((o) => ({ value: o.id, label: o.label }))}
-        />
-      </FilterBar>
-
-      <Card
-        title="Payment receipt history (project-wise)"
-        className="mb-6"
-        pad={false}
-      >
+      <Card title="Payment receipt history" className="mb-6" pad={false}>
         {receipts.length === 0 ? (
           <Empty>
             No receipts uploaded yet. Add them in the form above (up to 9 per
@@ -123,7 +85,6 @@ export default async function CaExpensesPage({
               <thead>
                 <tr>
                   <th>Date</th>
-                  <th>Project</th>
                   <th>Department</th>
                   <th>CA entry</th>
                   <th>Remarks</th>
@@ -136,12 +97,6 @@ export default async function CaExpensesPage({
                   <tr key={d.id}>
                     <td className="whitespace-nowrap">
                       {d.doc_date ? fmtDate(d.doc_date) : "—"}
-                    </td>
-                    <td>
-                      {pmap.get(d.project_id)?.code ?? "—"}
-                      <div className="text-xs text-slate-500">
-                        {pmap.get(d.project_id)?.name}
-                      </div>
                     </td>
                     <td className="font-medium">{d.department ?? "—"}</td>
                     <td className="text-xs text-slate-500">
@@ -193,7 +148,6 @@ export default async function CaExpensesPage({
               <thead>
                 <tr>
                   <th>Date</th>
-                  <th>Project</th>
                   <th>CA / firm</th>
                   <th>Services</th>
                   <th className="num">% of estimate</th>
@@ -206,12 +160,6 @@ export default async function CaExpensesPage({
                 {rows.map((e) => (
                   <tr key={e.id}>
                     <td className="whitespace-nowrap">{fmtDate(e.exp_date)}</td>
-                    <td>
-                      {pmap.get(e.project_id)?.code ?? "—"}
-                      <div className="text-xs text-slate-500">
-                        {pmap.get(e.project_id)?.name}
-                      </div>
-                    </td>
                     <td className="font-medium">{e.ca_name}</td>
                     <td className="text-xs">
                       {(
@@ -265,7 +213,7 @@ export default async function CaExpensesPage({
               </tbody>
               <tfoot>
                 <tr>
-                  <td colSpan={5}>Total shown</td>
+                  <td colSpan={4}>Total shown</td>
                   <td className="num">
                     {amt(rows.reduce((s, e) => s + e.amount, 0))}
                   </td>
