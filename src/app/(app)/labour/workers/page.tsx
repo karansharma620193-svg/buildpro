@@ -10,7 +10,7 @@ import {
   PageHeader,
   SelectField,
 } from "@/components/ui";
-import { deleteWorker, saveWorker } from "@/lib/actions/masters";
+import { deleteWorker, saveWorker, importWorkers } from "@/lib/actions/masters";
 import { projectOptions, workerBalances } from "@/lib/queries";
 import { amt, fmtDate } from "@/lib/utils";
 
@@ -117,6 +117,37 @@ export default async function WorkersPage({
           </div>
         </ActionForm>
       </Card>
+      {!editing && (
+        <Card
+          title="Bulk upload workers (CSV)"
+          className="mb-6"
+          actions={
+            <a href="/api/workers/template" className="link text-xs">
+              Download template
+            </a>
+          }
+        >
+          <ActionForm
+            action={importWorkers}
+            resetOnSuccess
+            submitLabel="Upload workers"
+          >
+            <input
+              name="file"
+              type="file"
+              accept=".csv,text/csv"
+              required
+              className="input max-w-md"
+            />
+            <p className="mt-2 text-xs text-slate-500">
+              Columns: name, trade, pay_type (DAILY or SALARY), daily_wage,
+              monthly_salary, ot_rate, phone, joined_on (YYYY-MM-DD),
+              project_code. Using Excel? Choose File → Save As → CSV. Workers
+              with the same name and phone are skipped.
+            </p>
+          </ActionForm>
+        </Card>
+      )}
       <Card pad={false}>
         {rows.length === 0 ? (
           <Empty>No workers yet.</Empty>

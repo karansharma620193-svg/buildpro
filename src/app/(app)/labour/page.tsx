@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ActionForm } from "@/components/forms";
+import AttendanceRange from "@/components/AttendanceRange";
 import LabourTabs from "@/components/LabourTabs";
 import {
   Card,
@@ -185,6 +186,27 @@ export default async function LabourPage({
           </ActionForm>
         )}
       </Card>
+
+      {projects.length > 0 && workers.length > 0 && (
+        <Card
+          title="Mark attendance for a date range"
+          className="mb-6"
+          pad={false}
+        >
+          <AttendanceRange
+            workers={workers.map((w) => ({
+              id: w.id,
+              label: `${w.name}${w.trade ? ` · ${w.trade}` : ""}`,
+            }))}
+            projects={projects.map((p) => ({
+              id: p.id,
+              label: `${p.code} · ${p.name}`,
+            }))}
+            defaultDate={date}
+            defaultProject={projectId}
+          />
+        </Card>
+      )}
 
       <Card title={`Site-wise labour cost · ${ym}`} pad={false}>
         {summary.length === 0 ? (

@@ -97,3 +97,52 @@ export async function deleteWagePayment(_p: ActionState, fd: FormData): Promise<
   refresh('/labour');
   return ok();
 }
+
+/** Mark (or clear) attendance for chosen workers across a date range. Fields: worker_ids (many), from, to, status (P/H/A/CLEAR), project_id, ot_hours, skip_sun, keep_existing. */
+export async function saveAttendanceRange(_p: ActionState, fd: FormData): Promise<ActionState> {
+  if (!(await writer())) return fail(NO_WRITE);
+  const from = str(fd, 'from');
+  const to = str(fd, 'to');
+  const status = str(fd, 'status');
+  const projectId = optId(fd, 'project_id');
+  const ids = new Set(fd.getAll('worker_ids').map((x) => Number(x)).filter((n) => n > 0));
+  if (!isDate(from) || !isDate(to)) return fail('Enter a valid From and To date.');
+  if (to < from) return fail('The To date must not be before the From date.');
+  if (!['P', 'H', 'A', 'CLEAR'].includes(status)) return fail('Choose Present, Half day, Absent or Clear.');
+  if (!ids.size) return fail('Tick at least one worker.');
+  if (status !== 'CLEAR' && (!projectId || !(await byId('projects', projectId)))) return fail('Select the site for these days.');
+
+  const dates: string[] = [];
+  for (let d = new Date(from + 'T00:00:00Z'); d.toISOString().slice(0, 10) <= to; d.setUTCDate(d.getUTCDate() + 1)) {
+    if (fd.get('skip_sun') === 'on' && d.getUTCDay() === 0) continue;
+    dates.push(d.toISOString().slice(0, 10));
+    if (dates.length > 366) return fail('Choose a range of at most one year.');
+  }
+  if (!dates.length) return fail('No days left in that range.');
+  const workers = (await find<any>('workers', {})).filter((w) => ids.has(w.id));
+  if (!workers.length) return fail('Worker not found.');
+  if (workers.length * dates.length > 4000) return fail('Too many entries at once. Use a shorter range or fewer workers.');
+
+  const keep = fd.get('keep_existing') === 'on';
+  const ot = status === 'A' || status === 'CLEAR' ? 0 : Math.max(0, num(fd, 'ot_hours'));
+  const existing = (await find<any>('attendance')).filter((a) => a.att_date >= from && a.att_date <= to && ids.has(a.worker_id));
+  const key = (wid: number, d: string) => `${wid}|${d}`;
+  const have = new Map(existing.map((a) => [key(a.worker_id, a.att_date), a]));
+  let done = 0, skipped = 0;
+  for (const w of workers) {
+    const base = w.pay_type === 'SALARY' ? 0 : status === 'P' ? w.daily_wage : status === 'H' ? w.half_day_wage || w.daily_wage / 2 : 0;
+    for (const d of dates) {
+      const prev = have.get(key(w.id, d));
+      if (status === 'CLEAR') { if (prev) { await remove('attendance', { id: prev.id }); done++; } continue; }
+      if (prev && keep) { skipped++; continue; }
+      const doc = { worker_id: w.id, project_id: w.project_id ? w.project_id : projectId, att_date: d, status, ot_hours: ot, wage: r2(base + ot * (w.ot_rate ?? 0)) };
+      if (prev) await updateOne('attendance', prev.id, doc);
+      else await insert('attendance', doc);
+      done++;
+    }
+    if (w.pay_type === 'SALARY') for (const m of new Set(dates.map((d) => d.slice(0, 7)))) await rebalanceSalary(w, m);
+  }
+  refresh('/labour');
+  const label = status === 'CLEAR' ? 'cleared' : status === 'P' ? 'marked present' : status === 'H' ? 'marked half day' : 'marked absent';
+  return ok(`${done} day${done === 1 ? '' : 's'} ${label} for ${workers.length} worker${workers.length === 1 ? '' : 's'}${skipped ? ` (${skipped} already marked, kept)` : ''}`);
+}

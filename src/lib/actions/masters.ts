@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { byId, count, find, findOne, insert, remove, saveCompanyDoc, updateOne } from '../db';
 import { adminOnly, hashPassword, requireUser, verifyPassword, writer } from '../auth';
 import { checkTaxIds, r2 } from '../utils';
+import { parseCsv } from '../csv';
 import { assignWorkerProject, rebalanceWorker, recomputeDaily } from '../salary';
 import { fail, isDate, nul, NO_WRITE, num, ok, optId, refresh, str, uniqueError, type ActionState } from './common';
 
@@ -312,4 +313,60 @@ export async function deleteWorker(_p: ActionState, fd: FormData): Promise<Actio
   await remove('workers', { id });
   refresh('/labour');
   return ok();
+}
+
+/** Bulk-add workers from a CSV file (see /api/workers/template). Existing name+phone pairs are skipped. */
+export async function importWorkers(_p: ActionState, fd: FormData): Promise<ActionState> {
+  if (!(await writer())) return fail(NO_WRITE);
+  const file = fd.get('file');
+  if (!(file instanceof File) || file.size === 0) return fail('Choose a CSV file.');
+  if (file.size > 2 * 1024 * 1024) return fail('File is too large (max 2 MB).');
+  const rows = parseCsv(await file.text());
+  if (rows.length < 2) return fail('The file has no worker rows. Download the template to see the format.');
+  const head = rows[0].map((h) => h.trim().toLowerCase().replace(/[^a-z]+/g, '_').replace(/^_|_$/g, ''));
+  const col = (...names: string[]) => head.findIndex((h) => names.includes(h));
+  const c = {
+    name: col('name', 'worker', 'worker_name'), trade: col('trade', 'skill'), type: col('pay_type', 'type'),
+    daily: col('daily_wage', 'daily', 'wage'), monthly: col('monthly_salary', 'salary'), ot: col('ot_rate', 'ot'),
+    phone: col('phone', 'mobile'), joined: col('joined_on', 'joined', 'joining_date'), proj: col('project_code', 'project', 'site'),
+  };
+  if (c.name < 0) return fail('The first row must have a "name" column. Download the template to see the format.');
+  if (rows.length > 1001) return fail('Upload at most 1000 workers at a time.');
+  const projects = await find<any>('projects', {});
+  const existing = await find<any>('workers', {});
+  const seen = new Set(existing.map((w) => `${String(w.name).toLowerCase()}|${w.phone ?? ''}`));
+  const cell = (r: string[], i: number) => (i >= 0 ? (r[i] ?? '').trim() : '');
+  const n = (v: string) => { const x = Number(v.replace(/,/g, '')); return Number.isFinite(x) ? x : 0; };
+  let added = 0, dup = 0;
+  const errors: string[] = [];
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    const line = i + 1;
+    const name = cell(r, c.name);
+    if (!name) { errors.push(`row ${line}: name is empty`); continue; }
+    const salary = cell(r, c.type).toUpperCase().startsWith('S');
+    const monthly = Math.max(0, n(cell(r, c.monthly)));
+    const dailyIn = Math.max(0, n(cell(r, c.daily)));
+    if (salary ? !(monthly > 0) : !(dailyIn > 0)) { errors.push(`row ${line} (${name}): ${salary ? 'monthly_salary' : 'daily_wage'} is missing`); continue; }
+    const phone = cell(r, c.phone);
+    if (seen.has(`${name.toLowerCase()}|${phone}`)) { dup++; continue; }
+    const code = cell(r, c.proj);
+    const proj = code ? projects.find((p) => String(p.code).toLowerCase() === code.toLowerCase()) : null;
+    if (code && !proj) { errors.push(`row ${line} (${name}): project "${code}" not found`); continue; }
+    const joined = cell(r, c.joined);
+    if (joined && !isDate(joined)) { errors.push(`row ${line} (${name}): joined_on must be YYYY-MM-DD`); continue; }
+    const daily = salary ? r2(monthly / 30) : dailyIn;
+    await insert('workers', {
+      name, trade: cell(r, c.trade) || 'Helper', pay_type: salary ? 'SALARY' : 'DAILY', project_id: proj ? proj.id : null,
+      monthly_salary: salary ? monthly : 0, daily_wage: daily, half_day_wage: r2(daily / 2), ot_rate: Math.max(0, n(cell(r, c.ot))),
+      phone: phone || null, active: 1, joined_on: joined || null,
+    });
+    seen.add(`${name.toLowerCase()}|${phone}`);
+    added++;
+  }
+  refresh('/labour');
+  const parts = [`${added} worker${added === 1 ? '' : 's'} added`];
+  if (dup) parts.push(`${dup} already existed (skipped)`);
+  if (errors.length) return { error: `${parts.join(', ')}. ${errors.length} row${errors.length === 1 ? '' : 's'} not imported: ${errors.slice(0, 8).join('; ')}${errors.length > 8 ? '; …' : ''}` };
+  return ok(parts.join(', '));
 }
