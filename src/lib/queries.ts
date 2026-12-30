@@ -79,7 +79,7 @@ export type SiteFinancials = {
   income: number; received: number;
   material_cost: number; labour_cost: number; subcontract_cost: number; equipment_cost: number; other_cost: number;
   /** Parts of other_cost, shown separately on the dashboard. */
-  site_expense_cost: number; vendor_other_cost: number; dept_cost: number; dev_cost: number; ca_cost: number; maint_cost: number;
+  site_expense_cost: number; vendor_other_cost: number; dept_cost: number; dev_cost: number; ca_cost: number; maint_cost: number; advance_cost: number;
   budget: number; actual: number; profit: number; margin: number; variance: number;
 };
 
@@ -87,8 +87,38 @@ export type SiteFinancials = {
 const contractDate = (c: any): string | null => c.contract_date ?? c.advance_date ?? (c.payments ?? []).map((p: any) => p.date ?? p.pay_date).filter(Boolean).sort()[0] ?? null;
 const inPeriod = (d: string | null, from?: string, to?: string) => (d ? (!from || d >= from) && (!to || d <= to) : !from && !to);
 
+/** Money paid to vendors / subcontractors that no bill covers yet (advances), by project (key 0 = no project).
+ *  It is a real outflow, so it counts as cost until the vendor's bills arrive; once a bill is entered the bill is counted
+ *  and the advance shrinks by the same amount. Returns the amount that falls inside the period. */
+export async function vendorAdvances(from?: string, to?: string): Promise<Map<number, number>> {
+  const [vendors, bills, pays] = await Promise.all([find<any>('vendors'), find<any>('vendor_bills'), find<any>('vendor_payments')]);
+  const at = (asOf: string | null) => {
+    const m = new Map<number, number>();
+    if (!asOf) return m;
+    for (const v of vendors) {
+      const billed = sum(bills.filter((b) => b.vendor_id === v.id && b.bill_date <= asOf), (b) => b.net_payable ?? 0);
+      const mine = pays.filter((p) => p.vendor_id === v.id && p.pay_date <= asOf);
+      const out = Math.max(0, sum(mine, (p) => p.amount) - billed);
+      if (out <= 0) continue;
+      const open = mine.filter((p) => !p.bill_id);
+      const w = sum(open, (p) => p.amount);
+      if (w <= 0) { const k = v.project_id ?? 0; m.set(k, (m.get(k) ?? 0) + out); continue; }
+      for (const p of open) { const k = p.project_id ?? v.project_id ?? 0; m.set(k, (m.get(k) ?? 0) + (out * p.amount) / w); }
+    }
+    return m;
+  };
+  const end = at(to ?? '9999-12-31');
+  const start = at(from ? addDays(from, -1) : null);
+  const out = new Map<number, number>();
+  for (const k of new Set([...end.keys(), ...start.keys()])) out.set(k, r2((end.get(k) ?? 0) - (start.get(k) ?? 0)));
+  return out;
+}
+
 export async function siteFinancials(opts: { from?: string; to?: string; projectId?: number } = {}): Promise<SiteFinancials[]> {
   await healSalaries();
+  const advByProject = await vendorAdvances(opts.from, opts.to);
+  // A vendor can have a default project: bill lines with no project of their own are charged to it.
+  const vendorProject = new Map((await find<any>('vendors')).map((v) => [v.id as number, (v.project_id ?? null) as number | null]));
   const pf = opts.projectId ? { project_id: opts.projectId } : {};
   const [projects, clients, boq, invoices, receipts, moves, att, bills, expenses, equipment, deptExp, caExp, devExp, maint, contracts] = await Promise.all([
     find<any>('projects', opts.projectId ? { id: opts.projectId } : {}),
@@ -112,7 +142,7 @@ export async function siteFinancials(opts: { from?: string; to?: string; project
     const mine = <T extends Doc>(rows: T[]) => rows.filter((r) => r.project_id === p.id);
     const b = mine(boq);
     // Vendor bill lines of this project. GST counts as cost when the bill's input tax credit is not claimed.
-    const bl = bills.flatMap((b) => (b.lines ?? []).filter((l: any) => l.project_id === p.id).map((l: any) => ({ ...l, gst_cost: b.itc_eligible ? 0 : r2(((l.taxable ?? 0) * (l.gst_rate ?? 0)) / 100) })));
+    const bl = bills.flatMap((b) => (b.lines ?? []).filter((l: any) => (l.project_id ?? vendorProject.get(b.vendor_id) ?? null) === p.id).map((l: any) => ({ ...l, gst_cost: b.itc_eligible ? 0 : r2(((l.taxable ?? 0) * (l.gst_rate ?? 0)) / 100) })));
     const head = (h: string) => sum(bl.filter((l: any) => !l.material_id && l.cost_head === h), (l) => l.taxable + l.gst_cost);
     const lines = bl.filter((l: any) => !l.material_id);
     const boq_material = sum(b, (i) => i.quantity * i.unit_rate);
@@ -133,8 +163,9 @@ export async function siteFinancials(opts: { from?: string; to?: string; project
       dev_cost: sum(mine(devExp), (e) => e.amount),
       ca_cost: sum(mine(caExp), (e) => e.amount),
       maint_cost: sum(mine(maint), (m) => m.amount),
+      advance_cost: advByProject.get(p.id) ?? 0,
     };
-    const s2 = { ...s, other_cost: s.site_expense_cost + s.vendor_other_cost + s.dept_cost + s.dev_cost + s.ca_cost + s.maint_cost };
+    const s2 = { ...s, other_cost: s.site_expense_cost + s.vendor_other_cost + s.dept_cost + s.dev_cost + s.ca_cost + s.maint_cost + s.advance_cost };
     const budget = boq_material + boq_labour + s.other_budget;
     const actual = s2.material_cost + s2.labour_cost + s2.subcontract_cost + s2.equipment_cost + s2.other_cost;
     const profit = s2.income - actual;
@@ -338,19 +369,9 @@ export async function dashboardData(from: string, to: string) {
   // Costs not tied to any project: CA expenses and vendor-bill lines with no project chosen. They still reduce profit.
   const [caAll, billsAll] = await Promise.all([find<any>('ca_expenses', between('exp_date', from, to)), find<any>('vendor_bills', between('bill_date', from, to))]);
   const caGeneral = sum(caAll.filter((e) => !e.project_id), (e) => e.amount);
-  const billsGeneral = sum(billsAll.flatMap((b) => (b.lines ?? []).filter((l: any) => !l.project_id && !l.material_id).map((l: any) => ({ ...l, g: b.itc_eligible ? 0 : ((l.taxable ?? 0) * (l.gst_rate ?? 0)) / 100 }))), (l: any) => l.taxable + l.g);
-  // Money paid to vendors / subcontractors that no bill covers yet (an advance). It is a real outflow, so it counts as cost
-  // until their bills arrive; once a bill is entered the bill is counted and this advance shrinks by the same amount.
-  const [vendorsAll, billsEver, paysEver] = await Promise.all([find<any>('vendors'), find<any>('vendor_bills'), find<any>('vendor_payments')]);
-  const advanceAt = (asOf: string | null) => {
-    if (!asOf) return 0;
-    return sum(vendorsAll, (v) => {
-      const billed = sum(billsEver.filter((b) => b.vendor_id === v.id && b.bill_date <= asOf), (b) => b.net_payable ?? 0);
-      const paid = sum(paysEver.filter((p) => p.vendor_id === v.id && p.pay_date <= asOf), (p) => p.amount);
-      return Math.max(0, paid - billed);
-    });
-  };
-  const advances = r2(advanceAt(to) - advanceAt(from ? addDays(from, -1) : null));
+  const vendorProject = new Map((await find<any>('vendors')).map((v) => [v.id as number, (v.project_id ?? null) as number | null]));
+  const billsGeneral = sum(billsAll.flatMap((b) => (b.lines ?? []).filter((l: any) => !(l.project_id ?? vendorProject.get(b.vendor_id)) && !l.material_id).map((l: any) => ({ ...l, g: b.itc_eligible ? 0 : ((l.taxable ?? 0) * (l.gst_rate ?? 0)) / 100 }))), (l: any) => l.taxable + l.g);
+  const advances = r2((await vendorAdvances(from, to)).get(0) ?? 0); // advances with no project; the rest sit inside each project
   const unassigned = { ca: r2(caGeneral), bills: r2(billsGeneral), advances, total: r2(caGeneral + billsGeneral + advances) };
   const t = { ...base, actual: base.actual + unassigned.total, profit: base.profit - unassigned.total };
   const receivables = ageing(invoices.map((x) => ({ due: x.due_date ?? null, ref: x.inv_date, amount: x.balance })));

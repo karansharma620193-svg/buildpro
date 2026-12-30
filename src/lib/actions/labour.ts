@@ -31,7 +31,7 @@ export async function saveAttendance(_p: ActionState, fd: FormData): Promise<Act
     const ot = status === 'A' ? 0 : Math.max(0, num(fd, `ot_${w.id}`));
     // Daily-wage workers earn their own rate per day. Salaried staff get their FULL monthly salary (see lib/salary.ts), so no per-day amount here.
     const base = w.pay_type === 'SALARY' ? 0 : status === 'P' ? w.daily_wage : status === 'H' ? w.half_day_wage || w.daily_wage / 2 : 0;
-    const doc = { worker_id: w.id, project_id: projectId, att_date: date, status, ot_hours: ot, wage: r2(base + ot * (w.ot_rate ?? 0)) };
+    const doc = { worker_id: w.id, project_id: w.project_id ? w.project_id : projectId, att_date: date, status, ot_hours: ot, wage: r2(base + ot * (w.ot_rate ?? 0)) };
     if (prev) await updateOne('attendance', prev.id, doc);
     else await insert('attendance', doc);
     if (w.pay_type === 'SALARY') salaried.push(w);

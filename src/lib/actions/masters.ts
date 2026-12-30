@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { byId, count, find, findOne, insert, remove, saveCompanyDoc, updateOne } from '../db';
 import { adminOnly, hashPassword, requireUser, verifyPassword, writer } from '../auth';
 import { checkTaxIds, r2 } from '../utils';
-import { rebalanceWorker, recomputeDaily } from '../salary';
+import { assignWorkerProject, rebalanceWorker, recomputeDaily } from '../salary';
 import { fail, isDate, nul, NO_WRITE, num, ok, optId, refresh, str, uniqueError, type ActionState } from './common';
 
 /* ---------------- Company ---------------- */
@@ -130,9 +130,11 @@ export async function saveVendor(_p: ActionState, fd: FormData): Promise<ActionS
   const state = str(fd, 'state_code') || (gstin ? gstin.slice(0, 2) : '');
   const tds = num(fd, 'tds_pct');
   if (tds < 0 || tds > 30) return fail('TDS % must be between 0 and 30.');
+  const vendorProject = optId(fd, 'project_id');
+  if (vendorProject && !(await byId('projects', vendorProject))) return fail('Project not found.');
   const p = {
     name, category: str(fd, 'category') || 'Material Supplier', gstin: nul(gstin), pan: nul(pan),
-    address: nul(str(fd, 'address')), state_code: nul(state), phone: nul(str(fd, 'phone')), email: nul(str(fd, 'email')), tds_pct: tds,
+    address: nul(str(fd, 'address')), state_code: nul(state), phone: nul(str(fd, 'phone')), email: nul(str(fd, 'email')), tds_pct: tds, project_id: vendorProject,
   };
   if (id) {
     await updateOne('vendors', id, p);
@@ -275,12 +277,14 @@ export async function saveWorker(_p: ActionState, fd: FormData): Promise<ActionS
   if (payType === 'SALARY' && !(monthly > 0)) return fail('Enter the monthly salary.');
   const entered = payType === 'SALARY' ? r2(monthly / 30) : num(fd, 'wage_amount');
   if (entered <= 0) return fail('Enter the wage rate.');
+  const salaryProject = optId(fd, 'project_id'); // wages (daily or salary) are charged to this project when set
+  if (salaryProject && !(await byId('projects', salaryProject))) return fail('Project not found.');
   const halfPct = Math.min(100, Math.max(1, num(fd, 'half_pct') || 50));
   const basis = str(fd, 'wage_basis') === 'HALF' ? 'HALF' : 'FULL';
   const daily = payType === 'SALARY' || basis === 'FULL' ? entered : r2((entered * 100) / halfPct);
   const half = payType === 'SALARY' ? r2(entered / 2) : basis === 'HALF' ? entered : r2((entered * halfPct) / 100);
   const p = {
-    name, trade: str(fd, 'trade') || 'Helper', pay_type: payType, monthly_salary: payType === 'SALARY' ? monthly : 0, daily_wage: daily, half_day_wage: half, ot_rate: Math.max(0, num(fd, 'ot_rate')),
+    name, trade: str(fd, 'trade') || 'Helper', pay_type: payType, project_id: salaryProject, monthly_salary: payType === 'SALARY' ? monthly : 0, daily_wage: daily, half_day_wage: half, ot_rate: Math.max(0, num(fd, 'ot_rate')),
     phone: nul(str(fd, 'phone')), active: fd.get('active') === 'on' || !id ? 1 : 0, joined_on: nul(str(fd, 'joined_on')),
   };
   if (id) {
@@ -288,7 +292,10 @@ export async function saveWorker(_p: ActionState, fd: FormData): Promise<ActionS
     await updateOne('workers', id, p);
     // Salaried: every month is re-worked with the current salary. Switched back to daily wage: per-day pay is restored.
     if (p.pay_type === 'SALARY') await rebalanceWorker({ id, ...p });
-    else if (before?.pay_type === 'SALARY') await recomputeDaily({ id, ...p });
+    else {
+      if (before?.pay_type === 'SALARY') await recomputeDaily({ id, ...p });
+      await assignWorkerProject({ id, ...p });
+    }
     refresh('/labour');
     redirect('/labour/workers');
   }

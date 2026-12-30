@@ -1,7 +1,7 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { byId, count, find, findOne, insert, remove } from '../db';
+import { byId, count, find, findOne, insert, remove, updateOne } from '../db';
 import { writer } from '../auth';
 import { deleteDocs, saveUpload } from '../files';
 import { getCompany, stockBalances } from '../queries';
@@ -140,9 +140,25 @@ export async function addVendorPayment(_p: ActionState, fd: FormData): Promise<A
     vendorId = b.vendor_id;
   }
   if (!vendorId || !(await byId('vendors', vendorId))) return fail('Select a vendor.');
-  await insert('vendor_payments', { vendor_id: vendorId, bill_id: billId, pay_date: date, amount, mode: str(fd, 'mode') || 'Bank', ref: nul(str(fd, 'ref')), note: nul(str(fd, 'note')) });
+  // An advance (no bill) can be charged to a project; a payment against a bill follows the bill's own project lines.
+  const projectId = billId ? null : optId(fd, 'project_id');
+  if (projectId && !(await byId('projects', projectId))) return fail('Project not found.');
+  await insert('vendor_payments', { vendor_id: vendorId, bill_id: billId, project_id: projectId, pay_date: date, amount, mode: str(fd, 'mode') || 'Bank', ref: nul(str(fd, 'ref')), note: nul(str(fd, 'note')) });
   refresh('/purchases', '/vendors');
   return ok('Payment recorded');
+}
+
+/** Charges an existing advance (a payment with no bill) to a project, or clears it. */
+export async function setPaymentProject(_p: ActionState, fd: FormData): Promise<ActionState> {
+  if (!(await writer())) return fail(NO_WRITE);
+  const id = optId(fd, 'id');
+  const pay = id ? await byId<any>('vendor_payments', id) : null;
+  if (!id || !pay || pay.bill_id) return fail('Only a payment with no bill can be charged to a project.');
+  const projectId = optId(fd, 'project_id');
+  if (projectId && !(await byId('projects', projectId))) return fail('Project not found.');
+  await updateOne('vendor_payments', id, { project_id: projectId });
+  refresh('/purchases', '/');
+  return ok('Project saved');
 }
 
 export async function deleteVendorPayment(_p: ActionState, fd: FormData): Promise<ActionState> {

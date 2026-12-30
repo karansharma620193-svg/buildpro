@@ -9,11 +9,15 @@ export function WorkerWageFields({
   half,
   payType: pt,
   monthly: ms,
+  projects = [],
+  projectId,
 }: {
   daily?: number;
   half?: number;
   payType?: string;
   monthly?: number;
+  projects?: { id: number; label: string }[];
+  projectId?: number | null;
 }) {
   const [payType, setPayType] = useState<"DAILY" | "SALARY">(
     pt === "SALARY" ? "SALARY" : "DAILY",
@@ -51,10 +55,31 @@ export function WorkerWageFields({
       </div>
     </div>
   );
+  const projectBox = (
+    <div className="lg:col-span-2">
+      <label className="label" htmlFor="worker_project">
+        Project (wages are charged to)
+      </label>
+      <select
+        id="worker_project"
+        name="project_id"
+        defaultValue={projectId ?? ""}
+        className="input"
+      >
+        <option value="">— Site where attendance is marked —</option>
+        {projects.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
   if (payType === "SALARY") {
     return (
       <>
         {typeBox}
+        {projectBox}
         <div>
           <label className="label" htmlFor="monthly_salary">
             Monthly salary (₹)
@@ -86,6 +111,7 @@ export function WorkerWageFields({
   return (
     <>
       {typeBox}
+      {projectBox}
       <div className="lg:col-span-2">
         <span className="label">Wage rate is for</span>
         <div className="flex gap-4 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">

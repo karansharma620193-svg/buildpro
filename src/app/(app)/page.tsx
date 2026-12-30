@@ -253,6 +253,10 @@ export default async function Dashboard({
                     ["Development expenses", sel.dev_cost],
                     ["CA expenses (project entries)", sel.ca_cost],
                     ["Maintenance costs", sel.maint_cost],
+                    [
+                      "Advances paid to vendors (no bill yet)",
+                      sel.advance_cost,
+                    ],
                   ] as [string, number][]
                 ).map(([l, v]) => (
                   <tr key={l}>
@@ -341,6 +345,10 @@ export default async function Dashboard({
                   ["Development expenses", "dev_cost"],
                   ["CA expenses (project entries)", "ca_cost"],
                   ["Maintenance costs", "maint_cost"],
+                  [
+                    "Advances paid to vendors / subcontractors (no bill yet)",
+                    "advance_cost",
+                  ],
                 ] as [string, keyof (typeof d.sites)[number]][]
               ).map(([l, k]) => (
                 <tr key={k}>
@@ -358,9 +366,7 @@ export default async function Dashboard({
               )}
               {d.unassigned.advances !== 0 && (
                 <tr>
-                  <td>
-                    Advances paid to vendors / subcontractors (no bill yet)
-                  </td>
+                  <td>Advances paid to vendors (no bill yet, no project)</td>
                   <td className="num">{amt(d.unassigned.advances)}</td>
                 </tr>
               )}

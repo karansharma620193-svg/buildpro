@@ -18,7 +18,11 @@ export async function rebalanceSalary(worker: any, month: string) {
     const share = i === rows.length - 1 ? r2(monthly - given) : each;
     given = r2(given + share);
     const wage = r2(share + (rows[i].status === 'A' ? 0 : (rows[i].ot_hours ?? 0) * (worker.ot_rate ?? 0)));
-    if (wage !== rows[i].wage) await updateOne('attendance', rows[i].id, { wage });
+    // A salaried worker with a fixed project is charged to that project, wherever attendance was marked.
+    const fix: Record<string, unknown> = {};
+    if (wage !== rows[i].wage) fix.wage = wage;
+    if (worker.project_id && rows[i].project_id !== worker.project_id) fix.project_id = worker.project_id;
+    if (Object.keys(fix).length) await updateOne('attendance', rows[i].id, fix);
   }
 }
 
@@ -35,6 +39,14 @@ export async function recomputeDaily(worker: any) {
     const base = a.status === 'P' ? worker.daily_wage : a.status === 'H' ? worker.half_day_wage || worker.daily_wage / 2 : 0;
     const wage = r2(base + (a.status === 'A' ? 0 : (a.ot_hours ?? 0) * (worker.ot_rate ?? 0)));
     if (wage !== a.wage) await updateOne('attendance', a.id, { wage });
+  }
+}
+
+/** A worker with a fixed project: all their attendance is charged to it (daily-wage workers; salaried ones are handled while re-working the month). */
+export async function assignWorkerProject(worker: any) {
+  if (!worker?.project_id) return;
+  for (const a of await find<any>('attendance', { worker_id: worker.id })) {
+    if (a.project_id !== worker.project_id) await updateOne('attendance', a.id, { project_id: worker.project_id });
   }
 }
 
