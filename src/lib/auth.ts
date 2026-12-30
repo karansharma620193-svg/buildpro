@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { SignJWT, jwtVerify } from 'jose';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { cache } from 'react';
 import { byId } from './db';
 
 export const COOKIE = 'bp_session';
@@ -40,18 +41,28 @@ export async function destroySession() {
   (await cookies()).delete(COOKIE);
 }
 
-export async function getSession(): Promise<Session | null> {
+type CachedUser = { id: number; name: string; email: string; role: Role; active: number };
+/** Short per-server cache so each click does not re-read the user from the database. */
+const userCache = new Map<number, { at: number; u: CachedUser }>();
+
+export const getSession = cache(async function getSession(): Promise<Session | null> {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, secretKey());
-    const u = await byId<{ id: number; name: string; email: string; role: Role; active: number }>('users', payload.uid as number);
+    const uid = payload.uid as number;
+    const hit = userCache.get(uid);
+    let u = hit && Date.now() - hit.at < 30_000 ? hit.u : undefined;
+    if (!u) {
+      u = (await byId<CachedUser>("users", uid)) ?? undefined;
+      if (u) userCache.set(uid, { at: Date.now(), u });
+    }
     if (!u || !u.active) return null;
     return { id: u.id, name: u.name, email: u.email, role: u.role };
   } catch {
     return null;
   }
-}
+});
 
 /** Page guard: redirects to /login when signed out. */
 export async function requireUser(): Promise<Session> {

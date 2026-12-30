@@ -1,14 +1,17 @@
-import { LogOut } from 'lucide-react';
-import Sidebar from '@/components/Sidebar';
-import { requireUser } from '@/lib/auth';
-import { getCompany } from '@/lib/queries';
-import { logout } from '@/lib/actions/auth';
+import { LogOut } from "lucide-react";
+import Sidebar from "@/components/Sidebar";
+import { requireUser } from "@/lib/auth";
+import { getCompany } from "@/lib/queries";
+import { logout } from "@/lib/actions/auth";
 
-export const dynamic = 'force-dynamic';
+export const dynamic = "force-dynamic";
 
-export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const user = await requireUser();
-  const company = await getCompany();
+export default async function AppLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const [user, company] = await Promise.all([requireUser(), getCompany()]);
   return (
     <div className="min-h-screen">
       <Sidebar
@@ -19,11 +22,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               {user.name.slice(0, 1).toUpperCase()}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium text-white">{user.name}</div>
-              <div className="text-xs capitalize text-slate-400">{user.role}</div>
+              <div className="truncate text-sm font-medium text-white">
+                {user.name}
+              </div>
+              <div className="text-xs capitalize text-slate-400">
+                {user.role}
+              </div>
             </div>
             <form action={logout}>
-              <button title="Sign out" aria-label="Sign out" className="rounded-md p-2 text-slate-400 hover:bg-slate-800 hover:text-white">
+              <button
+                title="Sign out"
+                aria-label="Sign out"
+                className="rounded-md p-2 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
                 <LogOut className="h-4 w-4" />
               </button>
             </form>

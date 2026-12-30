@@ -140,7 +140,17 @@ export async function count(name: string, filter: Filter = {}) {
 export const isDuplicate = (e: unknown) => !!e && typeof e === 'object' && (e as any).code === 11000;
 
 /** Single-document "settings" record for the company profile. */
-export async function getCompanyDoc(): Promise<Doc> {
+let _co: { at: number; v: Promise<Doc> } | null = null;
+/** Cached 30s per server: every page layout reads it. Cleared on save. */
+export function getCompanyDoc(): Promise<Doc> {
+  if (!_co || Date.now() - _co.at > 30_000) {
+    const v = loadCompanyDoc();
+    v.catch(() => { _co = null; });
+    _co = { at: Date.now(), v };
+  }
+  return _co.v;
+}
+async function loadCompanyDoc(): Promise<Doc> {
   const c = await col('company');
   const found = strip(await c.findOne({ id: 1 }, { projection: { _id: 0 } })) as Doc | null;
   if (found) return found;
@@ -155,6 +165,7 @@ export async function getCompanyDoc(): Promise<Doc> {
 export async function saveCompanyDoc(set: Doc) {
   const c = await col('company');
   await c.updateOne({ id: 1 }, { $set: set }, { upsert: true });
+  _co = null;
 }
 
 /** Cheap connectivity check for /api/health. */
