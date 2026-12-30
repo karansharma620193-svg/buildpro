@@ -110,7 +110,7 @@ export function PurchaseFields({
   const [rate, setRate] = useState("");
   const [gst, setGst] = useState("18");
   const [unit, setUnit] = useState("");
-  // Size can be given for any material; it is compulsory for steel.
+  // Size (mm) is shown, and is compulsory, only for steel.
   const isSteel = /steel|tmt|rebar|sari?ya/i.test(
     materials.find((x) => String(x.id) === mat)?.name ?? "",
   );
@@ -154,21 +154,23 @@ export function PurchaseFields({
             ))}
           </select>
         </div>
-        <div>
-          <label className="label" htmlFor="p_size">
-            Size (mm){isSteel && " *"}
-          </label>
-          <input
-            id="p_size"
-            name="size_mm"
-            type="number"
-            step="any"
-            min={0.1}
-            required={isSteel}
-            className="input"
-            placeholder="Any size"
-          />
-        </div>
+        {isSteel && (
+          <div>
+            <label className="label" htmlFor="p_size">
+              Size (mm) *
+            </label>
+            <input
+              id="p_size"
+              name="size_mm"
+              type="number"
+              step="any"
+              min={0.1}
+              required
+              className="input"
+              placeholder="e.g. 12"
+            />
+          </div>
+        )}
         <div className="lg:col-span-2">
           <label className="label" htmlFor="p_vendor">
             Supplier / vendor
