@@ -4,8 +4,8 @@ import { byId, find, insert, remove, updateOne } from '../db';
 import { writer } from '../auth';
 import { workerBalances } from '../queries';
 import { r2 } from '../utils';
+import { rebalanceSalary } from '../salary';
 
-const daysInMonth = (d: string) => new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0)).getUTCDate();
 import { fail, isDate, NO_WRITE, nul, num, ok, optId, refresh, str, type ActionState } from './common';
 
 /** Save a whole day's attendance. Fields: status_<workerId> (P/H/A/''), ot_<workerId>.
@@ -19,23 +19,25 @@ export async function saveAttendance(_p: ActionState, fd: FormData): Promise<Act
   const workers = await find<any>('workers', { active: 1 });
   const existing = await find<any>('attendance', { att_date: date });
   let saved = 0;
+  const salaried: any[] = [];
   for (const w of workers) {
     const status = str(fd, `status_${w.id}`);
     const prev = existing.find((a) => a.worker_id === w.id);
     if (!status) {
-      if (prev) await remove('attendance', { id: prev.id });
+      if (prev) { await remove('attendance', { id: prev.id }); if (w.pay_type === 'SALARY') salaried.push(w); }
       continue;
     }
     if (!['P', 'H', 'A'].includes(status)) continue;
     const ot = status === 'A' ? 0 : Math.max(0, num(fd, `ot_${w.id}`));
-    // Salaried staff earn monthly salary ÷ days in that month per day present; daily-wage workers earn their own rate.
-    const perDay = w.pay_type === 'SALARY' ? (w.monthly_salary ?? 0) / daysInMonth(date) : w.daily_wage;
-    const base = status === 'P' ? perDay : status === 'H' ? (w.pay_type === 'SALARY' ? perDay / 2 : w.half_day_wage || w.daily_wage / 2) : 0;
+    // Daily-wage workers earn their own rate per day. Salaried staff get their FULL monthly salary (see lib/salary.ts), so no per-day amount here.
+    const base = w.pay_type === 'SALARY' ? 0 : status === 'P' ? w.daily_wage : status === 'H' ? w.half_day_wage || w.daily_wage / 2 : 0;
     const doc = { worker_id: w.id, project_id: projectId, att_date: date, status, ot_hours: ot, wage: r2(base + ot * (w.ot_rate ?? 0)) };
     if (prev) await updateOne('attendance', prev.id, doc);
     else await insert('attendance', doc);
+    if (w.pay_type === 'SALARY') salaried.push(w);
     saved++;
   }
+  for (const w of salaried) await rebalanceSalary(w, date.slice(0, 7));
   refresh('/labour');
   return ok(`Attendance saved for ${saved} worker${saved === 1 ? '' : 's'}`);
 }

@@ -1,0 +1,49 @@
+import { find, updateOne } from './db';
+import { r2 } from './utils';
+
+/** Salaried staff are paid their FULL monthly salary for every month that has attendance entries,
+ *  not salary ÷ days. The month's salary is shared equally over that month's attendance rows (so the sites
+ *  they worked on carry it in proportion to the days marked there) and overtime pay is added on top.
+ *  The shares always add up to exactly the monthly salary. */
+export async function rebalanceSalary(worker: any, month: string) {
+  if (!worker || worker.pay_type !== 'SALARY') return;
+  const rows = (await find<any>('attendance', { worker_id: worker.id }))
+    .filter((a) => String(a.att_date).startsWith(month))
+    .sort((a, b) => (a.att_date < b.att_date ? -1 : a.att_date > b.att_date ? 1 : a.id - b.id));
+  if (!rows.length) return;
+  const monthly = worker.monthly_salary ?? 0;
+  const each = r2(monthly / rows.length);
+  let given = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const share = i === rows.length - 1 ? r2(monthly - given) : each;
+    given = r2(given + share);
+    const wage = r2(share + (rows[i].status === 'A' ? 0 : (rows[i].ot_hours ?? 0) * (worker.ot_rate ?? 0)));
+    if (wage !== rows[i].wage) await updateOne('attendance', rows[i].id, { wage });
+  }
+}
+
+/** Re-works every month of a salaried worker (after the salary or overtime rate changes). */
+export async function rebalanceWorker(worker: any) {
+  if (!worker || worker.pay_type !== 'SALARY') return;
+  const months = new Set((await find<any>('attendance', { worker_id: worker.id })).map((a) => String(a.att_date).slice(0, 7)));
+  for (const m of months) await rebalanceSalary(worker, m);
+}
+
+/** A worker switched from monthly salary back to a daily wage: restore per-day pay on their attendance rows. */
+export async function recomputeDaily(worker: any) {
+  for (const a of await find<any>('attendance', { worker_id: worker.id })) {
+    const base = a.status === 'P' ? worker.daily_wage : a.status === 'H' ? worker.half_day_wage || worker.daily_wage / 2 : 0;
+    const wage = r2(base + (a.status === 'A' ? 0 : (a.ot_hours ?? 0) * (worker.ot_rate ?? 0)));
+    if (wage !== a.wage) await updateOne('attendance', a.id, { wage });
+  }
+}
+
+let lastHeal = 0;
+/** Self-repair for attendance saved before the "full monthly salary" rule: re-works every salaried worker's months.
+ *  Only rows whose amount is wrong are written, so it is safe to call often; it runs at most once every 20 seconds per server. */
+export async function healSalaries(force = false) {
+  if (!force && Date.now() - lastHeal < 20000) return;
+  lastHeal = Date.now();
+  const workers = (await find<any>('workers')).filter((w) => w.pay_type === 'SALARY');
+  for (const w of workers) await rebalanceWorker(w);
+}

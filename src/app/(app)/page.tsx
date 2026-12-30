@@ -356,6 +356,14 @@ export default async function Dashboard({
                   <td className="num">{amt(d.unassigned.ca)}</td>
                 </tr>
               )}
+              {d.unassigned.advances !== 0 && (
+                <tr>
+                  <td>
+                    Advances paid to vendors / subcontractors (no bill yet)
+                  </td>
+                  <td className="num">{amt(d.unassigned.advances)}</td>
+                </tr>
+              )}
               {d.unassigned.bills > 0 && (
                 <tr>
                   <td>Vendor bill lines with no project</td>
@@ -555,6 +563,40 @@ export default async function Dashboard({
                     </td>
                   </tr>
                 ))}
+                {d.unassigned.total !== 0 && (
+                  <tr className="bg-slate-50">
+                    <td>
+                      <span className="font-medium">
+                        Costs not tied to a project
+                      </span>
+                      <div className="text-xs text-slate-400">
+                        Vendor advances with no bill, CA expenses and vendor
+                        bill lines with no project
+                      </div>
+                    </td>
+                    <td />
+                    <td className="num" colSpan={5} />
+                    <td className="num" />
+                    <td className="num">{amt(d.unassigned.total)}</td>
+                    <td className="num font-semibold text-red-600">
+                      {amt(-d.unassigned.total)}
+                    </td>
+                    <td />
+                  </tr>
+                )}
+                <tr className="font-semibold">
+                  <td>Total</td>
+                  <td />
+                  <td className="num" colSpan={5} />
+                  <td className="num">{amt(d.totals.budget)}</td>
+                  <td className="num">{amt(d.totals.actual)}</td>
+                  <td
+                    className={`num ${d.totals.profit < 0 ? "text-red-600" : "text-emerald-700"}`}
+                  >
+                    {amt(d.totals.profit)}
+                  </td>
+                  <td />
+                </tr>
               </tbody>
             </table>
           </div>

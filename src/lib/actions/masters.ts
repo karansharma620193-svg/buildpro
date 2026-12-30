@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { byId, count, find, findOne, insert, remove, saveCompanyDoc, updateOne } from '../db';
 import { adminOnly, hashPassword, requireUser, verifyPassword, writer } from '../auth';
 import { checkTaxIds, r2 } from '../utils';
+import { rebalanceWorker, recomputeDaily } from '../salary';
 import { fail, isDate, nul, NO_WRITE, num, ok, optId, refresh, str, uniqueError, type ActionState } from './common';
 
 /* ---------------- Company ---------------- */
@@ -157,12 +158,16 @@ export async function deleteVendor(_p: ActionState, fd: FormData): Promise<Actio
 export async function saveMaterial(_p: ActionState, fd: FormData): Promise<ActionState> {
   if (!(await writer())) return fail(NO_WRITE);
   const id = optId(fd, 'id');
-  const name = str(fd, 'name');
-  if (!name) return fail('Material name is required.');
+  const category = str(fd, 'category') || 'General';
+  const steel = category === 'Steel';
+  const steelType = steel ? nul(str(fd, 'steel_type')) : null;
+  const sizeMm = steel && num(fd, 'size_mm') > 0 ? num(fd, 'size_mm') : null;
+  const name = str(fd, 'name') || (steel && steelType ? `${steelType}${sizeMm ? ` ${sizeMm} mm` : ''}` : '');
+  if (!name) return fail(steel ? 'Enter the material name or choose the steel type.' : 'Material name is required.');
   const rate = num(fd, 'rate');
   if (rate < 0) return fail('Rate cannot be negative.');
   const p = {
-    name, category: str(fd, 'category') || 'General', unit: str(fd, 'unit') || 'Nos', hsn: nul(str(fd, 'hsn')),
+    name, category, steel_type: steelType, size_mm: sizeMm, unit: str(fd, 'unit') || 'Nos', hsn: nul(str(fd, 'hsn')),
     gst_rate: num(fd, 'gst_rate'), min_stock: num(fd, 'min_stock'), rate,
   };
   const clash = await findOne<{ id: number }>('materials', { name });
@@ -279,7 +284,11 @@ export async function saveWorker(_p: ActionState, fd: FormData): Promise<ActionS
     phone: nul(str(fd, 'phone')), active: fd.get('active') === 'on' || !id ? 1 : 0, joined_on: nul(str(fd, 'joined_on')),
   };
   if (id) {
+    const before = await byId<any>('workers', id);
     await updateOne('workers', id, p);
+    // Salaried: every month is re-worked with the current salary. Switched back to daily wage: per-day pay is restored.
+    if (p.pay_type === 'SALARY') await rebalanceWorker({ id, ...p });
+    else if (before?.pay_type === 'SALARY') await recomputeDaily({ id, ...p });
     refresh('/labour');
     redirect('/labour/workers');
   }

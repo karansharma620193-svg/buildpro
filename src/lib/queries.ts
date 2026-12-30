@@ -1,5 +1,6 @@
 import { byId, find, findOne, getCompanyDoc, type Doc } from './db';
 import { addDays, daysBetween, r2, today } from './utils';
+import { healSalaries } from './salary';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Company = {
@@ -87,6 +88,7 @@ const contractDate = (c: any): string | null => c.contract_date ?? c.advance_dat
 const inPeriod = (d: string | null, from?: string, to?: string) => (d ? (!from || d >= from) && (!to || d <= to) : !from && !to);
 
 export async function siteFinancials(opts: { from?: string; to?: string; projectId?: number } = {}): Promise<SiteFinancials[]> {
+  await healSalaries();
   const pf = opts.projectId ? { project_id: opts.projectId } : {};
   const [projects, clients, boq, invoices, receipts, moves, att, bills, expenses, equipment, deptExp, caExp, devExp, maint, contracts] = await Promise.all([
     find<any>('projects', opts.projectId ? { id: opts.projectId } : {}),
@@ -245,6 +247,7 @@ export function ageing(items: { due: string | null; ref: string; amount: number 
 
 /* ---------- labour ---------- */
 export async function workerBalances(upto: string) {
+  await healSalaries();
   const [workers, att, pays, advs] = await Promise.all([
     find<any>('workers'), find<any>('attendance', { att_date: { $lte: upto } }), find<any>('wage_payments'), find<any>('labour_advances'),
   ]);
@@ -305,6 +308,7 @@ export async function purchaseRegister(from: string, to: string) {
 
 /* ---------- dashboard ---------- */
 export async function monthlySeries(from: string, to: string) {
+  await healSalaries();
   const [inv, rec, bills, att, exp, eq, dept, ca, dev, maint, rc] = await Promise.all([
     find<any>('invoices', between('inv_date', from, to)), find<any>('client_receipts', between('rcpt_date', from, to)),
     find<any>('vendor_bills', between('bill_date', from, to)), find<any>('attendance', between('att_date', from, to)),
@@ -335,7 +339,19 @@ export async function dashboardData(from: string, to: string) {
   const [caAll, billsAll] = await Promise.all([find<any>('ca_expenses', between('exp_date', from, to)), find<any>('vendor_bills', between('bill_date', from, to))]);
   const caGeneral = sum(caAll.filter((e) => !e.project_id), (e) => e.amount);
   const billsGeneral = sum(billsAll.flatMap((b) => (b.lines ?? []).filter((l: any) => !l.project_id && !l.material_id).map((l: any) => ({ ...l, g: b.itc_eligible ? 0 : ((l.taxable ?? 0) * (l.gst_rate ?? 0)) / 100 }))), (l: any) => l.taxable + l.g);
-  const unassigned = { ca: r2(caGeneral), bills: r2(billsGeneral), total: r2(caGeneral + billsGeneral) };
+  // Money paid to vendors / subcontractors that no bill covers yet (an advance). It is a real outflow, so it counts as cost
+  // until their bills arrive; once a bill is entered the bill is counted and this advance shrinks by the same amount.
+  const [vendorsAll, billsEver, paysEver] = await Promise.all([find<any>('vendors'), find<any>('vendor_bills'), find<any>('vendor_payments')]);
+  const advanceAt = (asOf: string | null) => {
+    if (!asOf) return 0;
+    return sum(vendorsAll, (v) => {
+      const billed = sum(billsEver.filter((b) => b.vendor_id === v.id && b.bill_date <= asOf), (b) => b.net_payable ?? 0);
+      const paid = sum(paysEver.filter((p) => p.vendor_id === v.id && p.pay_date <= asOf), (p) => p.amount);
+      return Math.max(0, paid - billed);
+    });
+  };
+  const advances = r2(advanceAt(to) - advanceAt(from ? addDays(from, -1) : null));
+  const unassigned = { ca: r2(caGeneral), bills: r2(billsGeneral), advances, total: r2(caGeneral + billsGeneral + advances) };
   const t = { ...base, actual: base.actual + unassigned.total, profit: base.profit - unassigned.total };
   const receivables = ageing(invoices.map((x) => ({ due: x.due_date ?? null, ref: x.inv_date, amount: x.balance })));
   const payables = ageing(bills.map((b) => ({ due: b.due_date ?? null, ref: b.bill_date, amount: b.balance })));
