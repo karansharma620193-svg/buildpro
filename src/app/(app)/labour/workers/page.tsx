@@ -10,7 +10,12 @@ import {
   PageHeader,
   SelectField,
 } from "@/components/ui";
-import { deleteWorker, saveWorker, importWorkers } from "@/lib/actions/masters";
+import {
+  deleteWorker,
+  deleteWorkerWithHistory,
+  saveWorker,
+  importWorkers,
+} from "@/lib/actions/masters";
 import { projectOptions, workerBalances } from "@/lib/queries";
 import { amt, fmtDate } from "@/lib/utils";
 
@@ -217,6 +222,13 @@ export default async function WorkersPage({
                         action={deleteWorker}
                         id={w.id}
                         message={`Delete ${w.name}?`}
+                      />
+                      <DeleteButton
+                        action={deleteWorkerWithHistory}
+                        id={w.id}
+                        label="Delete + history"
+                        className="ml-3 text-xs"
+                        message={`Permanently delete ${w.name} AND all their attendance, wage payments and advances? This cannot be undone and changes your project costs.`}
                       />
                     </td>
                   </tr>

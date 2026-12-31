@@ -3,7 +3,12 @@
 import { useState } from "react";
 import { ActionForm } from "@/components/forms";
 import { saveDeptExpense } from "@/lib/actions/deptExpenses";
-import { DEPT_HEADS, pctAmount, type DeptRow } from "@/lib/deptExp";
+import {
+  DEPT_HEADS,
+  isOtherHead,
+  pctAmount,
+  type DeptRow,
+} from "@/lib/deptExp";
 import { inr } from "@/lib/utils";
 
 const inp =
@@ -40,6 +45,11 @@ export default function DeptExpenseForm({
   const [pcts, setPcts] = useState<string[]>(() =>
     DEPT_HEADS.map((h) => String(rows.find((r) => r.key === h.key)?.pct || "")),
   );
+  const [advs, setAdvs] = useState<string[]>(() =>
+    DEPT_HEADS.map((h) =>
+      String(rows.find((r) => r.key === h.key)?.advance || ""),
+    ),
+  );
   const calc = DEPT_HEADS.map((h, i) => ({
     ...h,
     pct: n(pcts[i]),
@@ -47,6 +57,7 @@ export default function DeptExpenseForm({
   }));
   const totalPct = Math.round(calc.reduce((s, r) => s + r.pct, 0) * 100) / 100;
   const total = Math.round(calc.reduce((s, r) => s + r.amount, 0) * 100) / 100;
+  const totalAdv = Math.round(advs.reduce((s, a) => s + n(a), 0) * 100) / 100;
 
   return (
     <ActionForm
@@ -116,6 +127,8 @@ export default function DeptExpenseForm({
               <th className={cell}>Expenses</th>
               <th className={cell}>% of estimate cost</th>
               <th className={`${cell} text-right`}>Amount (₹)</th>
+              <th className={cell}>Advance (₹)</th>
+              <th className={cell}>Advance date</th>
               <th className={cell}>Person name</th>
             </tr>
           </thead>
@@ -148,6 +161,31 @@ export default function DeptExpenseForm({
                 </td>
                 <td className={cell}>
                   <input
+                    name={`dept_${r.key}_advance`}
+                    type="number"
+                    min={0}
+                    step="any"
+                    className={`${sm} !w-24`}
+                    value={advs[i]}
+                    onChange={(e) =>
+                      setAdvs((x) =>
+                        x.map((y, k) => (k === i ? e.target.value : y)),
+                      )
+                    }
+                  />
+                </td>
+                <td className={cell}>
+                  <input
+                    name={`dept_${r.key}_advance_date`}
+                    type="date"
+                    className={`${sm} !w-32`}
+                    defaultValue={
+                      rows.find((x) => x.key === r.key)?.advance_date ?? ""
+                    }
+                  />
+                </td>
+                <td className={cell}>
+                  <input
                     name={`dept_${r.key}_person`}
                     className={sm}
                     placeholder="Person name"
@@ -155,23 +193,19 @@ export default function DeptExpenseForm({
                       rows.find((x) => x.key === r.key)?.person ?? ""
                     }
                   />
+                  {isOtherHead(r.key) && (
+                    <input
+                      name={`dept_${r.key}_where`}
+                      className={`${sm} mt-1`}
+                      placeholder="Where / for what"
+                      defaultValue={
+                        rows.find((x) => x.key === r.key)?.where ?? ""
+                      }
+                    />
+                  )}
                 </td>
               </tr>
             ))}
-            <tr className="border-t border-slate-100">
-              <td className={cell} />
-              <td className={cell}>Other, where it is</td>
-              <td className={cell} colSpan={3}>
-                <input
-                  name="dept_other_where"
-                  className={sm}
-                  placeholder="Where / for what the other expense is"
-                  defaultValue={
-                    rows.find((x) => x.key === "other")?.where ?? ""
-                  }
-                />
-              </td>
-            </tr>
             <tr className="border-t border-slate-300 bg-slate-50 font-semibold">
               <td className={cell} />
               <td className={cell}>Total</td>
@@ -181,7 +215,10 @@ export default function DeptExpenseForm({
               <td className={`${cell} text-right tabular-nums`}>
                 {inr(total)}
               </td>
-              <td className={cell} />
+              <td className={cell}>{inr(totalAdv)}</td>
+              <td className={cell} colSpan={2}>
+                Balance {inr(total - totalAdv)}
+              </td>
             </tr>
           </tbody>
         </table>

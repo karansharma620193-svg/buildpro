@@ -5,9 +5,17 @@ export const DEPT_HEADS = [
   { key: 'je', label: 'JE Expenses' },
   { key: 'sdo', label: 'SDO Expenses' },
   { key: 'executive', label: 'Executive Expenses' },
-  { key: 'other', label: 'Other' },
+  { key: 'executive_engineer', label: 'Executive Engineer' },
+  { key: 'executive_officer', label: 'Executive Officer' },
+  { key: 'chairman', label: 'Chairman' },
+  { key: 'ward_parshad', label: 'Ward Parshad' },
+  { key: 'other', label: 'Other 1' },
+  { key: 'other2', label: 'Other 2' },
+  { key: 'other3', label: 'Other 3' },
+  { key: 'other4', label: 'Other 4' },
 ] as const;
-export type DeptRow = { key: string; label: string; pct: number; amount: number; person: string | null; where: string | null };
+export const isOtherHead = (key: string) => key.startsWith('other');
+export type DeptRow = { key: string; label: string; pct: number; amount: number; person: string | null; where: string | null; advance?: number; advance_date?: string | null };
 
 /** CA services, in the order of the client's sheet (ITR appears twice there). The last row of the form is a free "Other" line. */
 export const CA_SERVICES = [

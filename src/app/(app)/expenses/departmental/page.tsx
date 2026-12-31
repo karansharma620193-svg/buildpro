@@ -54,6 +54,12 @@ export default async function DepartmentalExpensesPage({
     })
     .filter((x) => x.n > 0);
   const grand = all.reduce((s, e) => s + e.total, 0);
+  const advanceTotal = all.reduce(
+    (s, e) =>
+      s +
+      ((e.rows as DeptRow[]) ?? []).reduce((x, r) => x + (r.advance ?? 0), 0),
+    0,
+  );
 
   return (
     <>
@@ -74,6 +80,8 @@ export default async function DepartmentalExpensesPage({
       <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Entries" value={String(all.length)} />
         <StatCard label="Total departmental expenses" value={inr(grand)} />
+        <StatCard label="Advance paid" value={inr(advanceTotal)} />
+        <StatCard label="Balance" value={inr(grand - advanceTotal)} />
       </div>
 
       <Card title={editing ? "Edit entry" : "New entry"} className="mb-6">
@@ -172,6 +180,9 @@ export default async function DepartmentalExpensesPage({
                           {r.where ? ` (${r.where})` : ""}: {r.pct}% ·{" "}
                           {amt(r.amount)}
                           {r.person ? ` · ${r.person}` : ""}
+                          {r.advance
+                            ? ` · advance ${amt(r.advance)} on ${fmtDate(r.advance_date)}`
+                            : ""}
                         </div>
                       ))}
                       {e.remarks && (

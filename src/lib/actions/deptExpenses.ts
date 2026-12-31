@@ -3,7 +3,7 @@
 import { redirect } from 'next/navigation';
 import { byId, count, insert, remove, updateOne } from '../db';
 import { writer } from '../auth';
-import { CA_SERVICES, DEPT_HEADS, DEV_HEADS, amountPct, pctAmount, type CaRow, type DeptRow } from '../deptExp';
+import { CA_SERVICES, DEPT_HEADS, DEV_HEADS, amountPct, isOtherHead, pctAmount, type CaRow, type DeptRow } from '../deptExp';
 import { PAYMENT_MODES } from '../utils';
 import { MAX_CA_RECEIPTS, checkUpload, deleteDocs, saveUpload } from '../files';
 import { fail, isDate, NO_WRITE, nul, num, ok, optId, refresh, str, type ActionState } from './common';
@@ -23,10 +23,16 @@ export async function saveDeptExpense(_p: ActionState, fd: FormData): Promise<Ac
   for (const h of DEPT_HEADS) {
     const pct = Math.max(0, num(fd, `dept_${h.key}_pct`));
     const person = str(fd, `dept_${h.key}_person`);
-    const where = h.key === 'other' ? str(fd, 'dept_other_where') : '';
+    const where = isOtherHead(h.key) ? str(fd, `dept_${h.key}_where`) : '';
+    const advance = Math.max(0, num(fd, `dept_${h.key}_advance`));
+    const advDate = str(fd, `dept_${h.key}_advance_date`);
     if (pct > 100) return fail(`${h.label}: percentage cannot be more than 100.`);
-    if (!(pct > 0) && !person && !where) continue;
-    rows.push({ key: h.key, label: h.label, pct, amount: pctAmount(estimate, pct), person: nul(person), where: nul(where) });
+    if (advDate && !isDate(advDate)) return fail(`${h.label}: enter a valid advance date.`);
+    if (advance > 0 && !advDate) return fail(`${h.label}: enter the date of the advance.`);
+    if (!(pct > 0) && !person && !where && !(advance > 0)) continue;
+    const amount = pctAmount(estimate, pct);
+    if (advance > amount + 0.005 && amount > 0) return fail(`${h.label}: the advance is more than the expense amount.`);
+    rows.push({ key: h.key, label: h.label, pct, amount, person: nul(person), where: nul(where), advance, advance_date: advance > 0 ? advDate : null });
   }
   if (!rows.some((r) => r.pct > 0)) return fail('Enter the percentage for at least one expense.');
   const totalPct = r2(rows.reduce((s, r) => s + r.pct, 0));

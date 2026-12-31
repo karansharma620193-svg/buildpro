@@ -370,3 +370,16 @@ export async function importWorkers(_p: ActionState, fd: FormData): Promise<Acti
   if (errors.length) return { error: `${parts.join(', ')}. ${errors.length} row${errors.length === 1 ? '' : 's'} not imported: ${errors.slice(0, 8).join('; ')}${errors.length > 8 ? '; …' : ''}` };
   return ok(parts.join(', '));
 }
+
+/** Admin only: delete a worker together with all attendance, wage payments and advances. Cannot be undone. */
+export async function deleteWorkerWithHistory(_p: ActionState, fd: FormData): Promise<ActionState> {
+  if (!(await adminOnly())) return fail('Only an administrator can delete a worker together with their history.');
+  const id = optId(fd, 'id');
+  if (!id || !(await byId('workers', id))) return fail('Worker not found.');
+  for (const c of ['attendance', 'wage_payments', 'labour_advances']) {
+    for (const r of await find<any>(c, { worker_id: id })) await remove(c, { id: r.id });
+  }
+  await remove('workers', { id });
+  refresh('/labour');
+  return ok();
+}
