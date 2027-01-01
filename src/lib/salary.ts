@@ -58,11 +58,25 @@ export async function assignWorkerProject(worker: any) {
 }
 
 let lastHeal = 0;
-/** Self-repair for attendance saved before the "full monthly salary" rule: re-works every salaried worker's months.
+/** Self-repair:
+ *  1. attendance saved before the "full monthly salary" rule — re-works every salaried worker's months;
+ *  2. orphan attendance rows (worker_id no longer exists in workers) — these can never be paid, so their
+ *     stale wage is zeroed; otherwise they show up as a phantom Labour cost on the dashboard.
  *  Only rows whose amount is wrong are written, so it is safe to call often; it runs at most once every 20 seconds per server. */
 export async function healSalaries(force = false) {
   if (!force && Date.now() - lastHeal < 20000) return;
   lastHeal = Date.now();
-  const workers = (await find<any>('workers')).filter((w) => w.pay_type === 'SALARY');
-  for (const w of workers) await rebalanceWorker(w);
+
+  const workers = await find<any>('workers');
+
+  // (1) rebalance salaried workers
+  for (const w of workers.filter((w) => w.pay_type === 'SALARY')) await rebalanceWorker(w);
+
+  // (2) zero orphan attendance (worker deleted / attendance imported without a worker master)
+  const ids = new Set(workers.map((w) => w.id));
+  for (const a of await find<any>('attendance')) {
+    if (!ids.has(a.worker_id) && (a.wage ?? 0) !== 0) {
+      await updateOne('attendance', a.id, { wage: 0 });
+    }
+  }
 }

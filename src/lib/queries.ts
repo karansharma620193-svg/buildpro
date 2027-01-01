@@ -120,7 +120,7 @@ export async function siteFinancials(opts: { from?: string; to?: string; project
   // A vendor can have a default project: bill lines with no project of their own are charged to it.
   const vendorProject = new Map((await find<any>('vendors')).map((v) => [v.id as number, (v.project_id ?? null) as number | null]));
   const pf = opts.projectId ? { project_id: opts.projectId } : {};
-  const [projects, clients, boq, invoices, receipts, moves, att, bills, expenses, equipment, deptExp, caExp, devExp, maint, contracts] = await Promise.all([
+  const [projects, clients, boq, invoices, receipts, moves, attRaw, bills, expenses, equipment, deptExp, caExp, devExp, maint, contracts, workers] = await Promise.all([
     find<any>('projects', opts.projectId ? { id: opts.projectId } : {}),
     find<any>('clients'),
     find<any>('boq_items', pf),
@@ -136,7 +136,15 @@ export async function siteFinancials(opts: { from?: string; to?: string; project
     find<any>('dev_expenses', { ...pf, ...between('exp_date', opts.from, opts.to) }),
     find<any>('maintenance_costs', { ...pf, ...between('cost_date', opts.from, opts.to) }),
     find<any>('rate_contracts', pf).then((l) => l.filter((c) => inPeriod(contractDate(c), opts.from, opts.to))),
+    find<any>('workers'),
   ]);
+
+  // CHANGED: only attendance rows whose worker still exists count toward cost.
+  // Orphan rows (worker deleted / imported without a worker master) carry a stale wage and showed
+  // up as a phantom Labour cost on the dashboard. They are ignored here (and zeroed by healSalaries()).
+  const workerIds = new Set(workers.map((w) => w.id));
+  const att = attRaw.filter((a: any) => workerIds.has(a.worker_id));
+
   const clientName = new Map(clients.map((c) => [c.id, c.name]));
   const out = projects.map((p) => {
     const mine = <T extends Doc>(rows: T[]) => rows.filter((r) => r.project_id === p.id);
@@ -154,7 +162,10 @@ export async function siteFinancials(opts: { from?: string; to?: string; project
       income: sum(mine(invoices), (i) => i.gross_amount),
       received: sum(mine(receipts), (r) => r.amount),
       material_cost: sum(mine(moves), (m) => m.qty * m.rate) + sum(bl.filter((l: any) => l.material_id), (l) => l.gst_cost),
-      labour_cost: sum(mine(att), (a) => a.wage) + head('Labour'),
+      // CHANGED: Labour cost = attendance wages only (and already filtered to existing workers).
+      // Vendor bill lines with cost_head 'Labour' are no longer counted; 'Labour' also stays excluded
+      // from vendor_other_cost below, so those lines are dropped from total cost entirely.
+      labour_cost: sum(mine(att), (a) => a.wage),
       subcontract_cost: head('Subcontract') + sum(mine(contracts), (c) => c.amount),
       equipment_cost: sum(mine(equipment), (e) => e.amount + (e.itc_eligible ? 0 : e.gst_amount)) + head('Equipment'),
       site_expense_cost: sum(mine(expenses), (e) => e.amount + (e.itc_eligible ? 0 : (e.cgst ?? 0) + (e.sgst ?? 0) + (e.igst ?? 0))),
@@ -340,14 +351,19 @@ export async function purchaseRegister(from: string, to: string) {
 /* ---------- dashboard ---------- */
 export async function monthlySeries(from: string, to: string) {
   await healSalaries();
-  const [inv, rec, bills, att, exp, eq, dept, ca, dev, maint, rc] = await Promise.all([
+  const [inv, rec, bills, attRaw, exp, eq, dept, ca, dev, maint, rc, workers] = await Promise.all([
     find<any>('invoices', between('inv_date', from, to)), find<any>('client_receipts', between('rcpt_date', from, to)),
     find<any>('vendor_bills', between('bill_date', from, to)), find<any>('attendance', between('att_date', from, to)),
     find<any>('expenses', between('exp_date', from, to)), find<any>('equipment_logs', { end_at: { $ne: null }, ...between('start_at', from, to + 'T99') }),
     find<any>('dept_expenses', between('exp_date', from, to)), find<any>('ca_expenses', between('exp_date', from, to)), find<any>('dev_expenses', between('exp_date', from, to)),
     find<any>('maintenance_costs', between('cost_date', from, to)),
     find<any>('rate_contracts').then((l) => l.map((c) => ({ ...c, _d: contractDate(c) })).filter((c) => c._d && c._d >= from && c._d <= to)),
+    find<any>('workers'),
   ]);
+  // CHANGED: ignore orphan attendance in the monthly Spend bar too.
+  const workerIds = new Set(workers.map((w) => w.id));
+  const att = attRaw.filter((a: any) => workerIds.has(a.worker_id));
+
   const months: string[] = [];
   let [y, m] = from.split('-').map(Number);
   const [ty, tm] = to.split('-').map(Number);
@@ -370,7 +386,15 @@ export async function dashboardData(from: string, to: string) {
   const [caAll, billsAll] = await Promise.all([find<any>('ca_expenses', between('exp_date', from, to)), find<any>('vendor_bills', between('bill_date', from, to))]);
   const caGeneral = sum(caAll.filter((e) => !e.project_id), (e) => e.amount);
   const vendorProject = new Map((await find<any>('vendors')).map((v) => [v.id as number, (v.project_id ?? null) as number | null]));
-  const billsGeneral = sum(billsAll.flatMap((b) => (b.lines ?? []).filter((l: any) => !(l.project_id ?? vendorProject.get(b.vendor_id)) && !l.material_id).map((l: any) => ({ ...l, g: b.itc_eligible ? 0 : ((l.taxable ?? 0) * (l.gst_rate ?? 0)) / 100 }))), (l: any) => l.taxable + l.g);
+  // CHANGED: Labour bill lines are excluded here too, so they cannot sneak in as "unassigned" cost.
+  const billsGeneral = sum(
+    billsAll.flatMap((b) =>
+      (b.lines ?? [])
+        .filter((l: any) => !(l.project_id ?? vendorProject.get(b.vendor_id)) && !l.material_id && l.cost_head !== 'Labour')
+        .map((l: any) => ({ ...l, g: b.itc_eligible ? 0 : ((l.taxable ?? 0) * (l.gst_rate ?? 0)) / 100 })),
+    ),
+    (l: any) => l.taxable + l.g,
+  );
   const advances = r2((await vendorAdvances(from, to)).get(0) ?? 0); // advances with no project; the rest sit inside each project
   const unassigned = { ca: r2(caGeneral), bills: r2(billsGeneral), advances, total: r2(caGeneral + billsGeneral + advances) };
   const t = { ...base, actual: base.actual + unassigned.total, profit: base.profit - unassigned.total };
