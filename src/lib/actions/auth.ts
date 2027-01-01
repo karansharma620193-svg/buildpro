@@ -16,7 +16,7 @@ export async function login(_p: ActionState, fd: FormData): Promise<ActionState>
   const key = `${ip}|${email}`;
   if (throttled(key)) return fail('Too many failed attempts. Please wait 15 minutes and try again.');
 
-  const u = await findOne<{ id: number; password_hash: string; active: number }>('users', { email });
+  const u = await findOne<{ id: number; password_hash: string; active: number; role?: string }>('users', { email });
   const valid = u && u.active && (await verifyPassword(password, u.password_hash));
   if (!valid) {
     noteFailure(key);
@@ -24,7 +24,7 @@ export async function login(_p: ActionState, fd: FormData): Promise<ActionState>
   }
   clearFailures(key);
   await createSession(u.id);
-  redirect('/');
+  redirect(u.role === 'supervisor' ? '/attendance' : '/');
 }
 
 export async function logout() {

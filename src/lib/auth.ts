@@ -8,7 +8,7 @@ import { byId } from './db';
 export const COOKIE = 'bp_session';
 const MAX_AGE = 60 * 60 * 12; // 12 hours
 
-export type Role = 'admin' | 'manager' | 'viewer';
+export type Role = 'admin' | 'manager' | 'viewer' | 'supervisor';
 export type Session = { id: number; name: string; email: string; role: Role };
 
 export function secretKey() {
@@ -22,7 +22,8 @@ export const hashPassword = (p: string) => bcrypt.hash(p, 11);
 export const verifyPassword = (p: string, h: string) => bcrypt.compare(p, h);
 
 export async function createSession(userId: number) {
-  const token = await new SignJWT({ uid: userId })
+  const user = await byId<{ role: Role }>('users', userId);
+  const token = await new SignJWT({ uid: userId, role: user?.role ?? 'viewer' })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime(`${MAX_AGE}s`)
@@ -73,6 +74,12 @@ export async function requireUser(): Promise<Session> {
 
 /** Action guard for data changes. Returns null when the user may not write. */
 export async function writer(): Promise<Session | null> {
+  const s = await requireUser();
+  return s.role === 'viewer' || s.role === 'supervisor' ? null : s;
+}
+
+/** Guard for marking attendance: everyone except read-only viewers (supervisors may do this and nothing else). */
+export async function attendanceWriter(): Promise<Session | null> {
   const s = await requireUser();
   return s.role === 'viewer' ? null : s;
 }

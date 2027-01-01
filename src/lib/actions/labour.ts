@@ -1,7 +1,7 @@
 'use server';
 
 import { byId, find, insert, remove, updateOne } from '../db';
-import { writer } from '../auth';
+import { attendanceWriter, writer } from '../auth';
 import { workerBalances } from '../queries';
 import { r2 } from '../utils';
 import { rebalanceSalary } from '../salary';
@@ -11,7 +11,7 @@ import { fail, isDate, NO_WRITE, nul, num, ok, optId, refresh, str, type ActionS
 /** Save a whole day's attendance. Fields: status_<workerId> (P/H/A/''), ot_<workerId>.
  *  Present = full-day wage, Half day = the worker's half-day wage, Absent = nothing; overtime is added on top. */
 export async function saveAttendance(_p: ActionState, fd: FormData): Promise<ActionState> {
-  if (!(await writer())) return fail(NO_WRITE);
+  if (!(await attendanceWriter())) return fail(NO_WRITE);
   const date = str(fd, 'att_date');
   const projectId = optId(fd, 'project_id');
   if (!isDate(date)) return fail('Enter a valid date.');
@@ -29,6 +29,7 @@ export async function saveAttendance(_p: ActionState, fd: FormData): Promise<Act
     }
     if (!['P', 'H', 'A'].includes(status)) continue;
     const ot = status === 'A' ? 0 : Math.max(0, num(fd, `ot_${w.id}`));
+    if (ot > 16) return fail(`${w.name}: overtime of ${ot} hours in one day is not possible. Enter the overtime HOURS for the day (0 to 16), not an amount.`);
     // Daily-wage workers earn their own rate per day. Salaried staff get their FULL monthly salary (see lib/salary.ts), so no per-day amount here.
     const base = w.pay_type === 'SALARY' ? 0 : status === 'P' ? w.daily_wage : status === 'H' ? w.half_day_wage || w.daily_wage / 2 : 0;
     const doc = { worker_id: w.id, project_id: w.project_id ? w.project_id : projectId, att_date: date, status, ot_hours: ot, wage: r2(base + ot * (w.ot_rate ?? 0)) };
@@ -125,6 +126,7 @@ export async function saveAttendanceRange(_p: ActionState, fd: FormData): Promis
 
   const keep = fd.get('keep_existing') === 'on';
   const ot = status === 'A' || status === 'CLEAR' ? 0 : Math.max(0, num(fd, 'ot_hours'));
+  if (ot > 16) return fail('Overtime per day must be between 0 and 16 hours. Enter hours, not an amount.');
   const existing = (await find<any>('attendance')).filter((a) => a.att_date >= from && a.att_date <= to && ids.has(a.worker_id));
   const key = (wid: number, d: string) => `${wid}|${d}`;
   const have = new Map(existing.map((a) => [key(a.worker_id, a.att_date), a]));

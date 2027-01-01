@@ -78,7 +78,7 @@ export default async function LabourPage({
     <>
       <PageHeader
         title="Labour & Wages"
-        subtitle="Daily attendance by site. Wages accrue automatically from attendance."
+        subtitle="Daily attendance by site. Daily-wage workers earn per day; salaried staff earn their full monthly salary for any month with at least one Present or Half day."
       />
       <LabourTabs active="attendance" />
       <FilterBar reset="/labour">
@@ -123,7 +123,7 @@ export default async function LabourPage({
                     <th className="num">Daily wage</th>
                     <th>Status</th>
                     <th className="w-28">OT hours</th>
-                    <th className="num">Wage today</th>
+                    <th className="num">Wage for the day</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -176,7 +176,14 @@ export default async function LabourPage({
                             placeholder="0"
                           />
                         </td>
-                        <td className="num">{a ? amt(a.wage) : "—"}</td>
+                        <td className="num">
+                          {a ? amt(a.wage) : "—"}
+                          {a && w.pay_type === "SALARY" && (
+                            <div className="text-xs text-slate-400">
+                              share of monthly salary
+                            </div>
+                          )}
+                        </td>
                       </tr>
                     );
                   })}

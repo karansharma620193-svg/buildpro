@@ -1,9 +1,10 @@
 import { find, updateOne } from './db';
 import { r2 } from './utils';
 
-/** Salaried staff are paid their FULL monthly salary for every month that has attendance entries,
- *  not salary ÷ days. The month's salary is shared equally over that month's attendance rows (so the sites
- *  they worked on carry it in proportion to the days marked there) and overtime pay is added on top.
+/** Salaried staff are paid their FULL monthly salary for every month in which they worked at least one day
+ *  (a Present or Half-day entry), never salary / days. A month with only Absent entries earns nothing.
+ *  The month's salary is shared over the worked days (Present = 1, Half day = 0.5) so the sites they worked on carry it
+ *  in proportion to the days marked there; Absent days carry 0. Overtime pay is added on top of each day.
  *  The shares always add up to exactly the monthly salary. */
 export async function rebalanceSalary(worker: any, month: string) {
   if (!worker || worker.pay_type !== 'SALARY') return;
@@ -12,11 +13,17 @@ export async function rebalanceSalary(worker: any, month: string) {
     .sort((a, b) => (a.att_date < b.att_date ? -1 : a.att_date > b.att_date ? 1 : a.id - b.id));
   if (!rows.length) return;
   const monthly = worker.monthly_salary ?? 0;
-  const each = r2(monthly / rows.length);
+  const weight = (st: string) => (st === 'P' ? 1 : st === 'H' ? 0.5 : 0);
+  const totalW = rows.reduce((s, r) => s + weight(r.status), 0);
+  const lastWorked = rows.reduce((idx, r, i) => (weight(r.status) > 0 ? i : idx), -1);
   let given = 0;
   for (let i = 0; i < rows.length; i++) {
-    const share = i === rows.length - 1 ? r2(monthly - given) : each;
-    given = r2(given + share);
+    const w = weight(rows[i].status);
+    let share = 0;
+    if (totalW > 0 && w > 0) {
+      share = i === lastWorked ? r2(monthly - given) : r2((monthly * w) / totalW);
+      given = r2(given + share);
+    }
     const wage = r2(share + (rows[i].status === 'A' ? 0 : (rows[i].ot_hours ?? 0) * (worker.ot_rate ?? 0)));
     // A salaried worker with a fixed project is charged to that project, wherever attendance was marked.
     const fix: Record<string, unknown> = {};

@@ -12,6 +12,30 @@ export default async function AppLayout({
   children: React.ReactNode;
 }) {
   const [user, company] = await Promise.all([requireUser(), getCompany()]);
+  if (user.role === "supervisor") {
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <header className="sticky top-0 z-20 flex items-center gap-3 bg-slate-900 px-4 py-3 text-white">
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-bold">{company.name}</div>
+            <div className="text-xs text-slate-400">
+              {user.name} · Site supervisor
+            </div>
+          </div>
+          <form action={logout}>
+            <button
+              title="Sign out"
+              aria-label="Sign out"
+              className="rounded-md p-2 text-slate-300 hover:bg-slate-800"
+            >
+              <LogOut className="h-5 w-5" />
+            </button>
+          </form>
+        </header>
+        <main className="mx-auto max-w-2xl p-3 sm:p-5">{children}</main>
+      </div>
+    );
+  }
   return (
     <div className="min-h-screen">
       <Sidebar

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
 
-const PUBLIC = ['/login', '/setup', '/api/health'];
+const PUBLIC = ['/login', '/setup', '/api/health', '/manifest.webmanifest'];
 
 function key() {
   // On Vercel there is no start script, so fall back to a secret derived from the (private) database URL.
@@ -17,7 +17,14 @@ export async function middleware(req: NextRequest) {
   const k = key();
   if (token && k) {
     try {
-      await jwtVerify(token, k);
+      const { payload } = await jwtVerify(token, k);
+      // Site supervisors only get the phone attendance page.
+      if (payload.role === 'supervisor' && !(pathname === '/attendance' || pathname.startsWith('/attendance/'))) {
+        const u = req.nextUrl.clone();
+        u.pathname = '/attendance';
+        u.search = '';
+        return NextResponse.redirect(u);
+      }
       return NextResponse.next();
     } catch {
       /* fall through to redirect */

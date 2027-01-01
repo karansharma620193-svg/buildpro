@@ -82,7 +82,7 @@ export default async function SalaryPage({
     <>
       <PageHeader
         title="Salary table"
-        subtitle={`Salary / wages for ${month}, calculated automatically from attendance. Salaried staff are charged their full monthly salary for every month with attendance, not per day.`}
+        subtitle={`Salary / wages for ${month}, calculated automatically from attendance. Salaried staff are charged their full monthly salary for every month in which they worked at least one day (Present or Half day), not per day.`}
         actions={<PrintButton label="Print" />}
       />
       <LabourTabs active="salary" />

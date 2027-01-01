@@ -40,7 +40,7 @@ export async function saveUser(_p: ActionState, fd: FormData): Promise<ActionSta
   const password = String(fd.get('password') ?? '');
   const active = fd.get('active') === 'on' ? 1 : 0;
   if (!name || !/^\S+@\S+\.\S+$/.test(email)) return fail('Enter a name and a valid email.');
-  if (!['admin', 'manager', 'viewer'].includes(role)) return fail('Choose a valid role.');
+  if (!['admin', 'manager', 'viewer', 'supervisor'].includes(role)) return fail('Choose a valid role.');
   if (!id && password.length < 8) return fail('Password must be at least 8 characters.');
   if (id && password && password.length < 8) return fail('Password must be at least 8 characters.');
   if (id === me.id && (role !== 'admin' || !active)) return fail('You cannot remove your own admin access.');
