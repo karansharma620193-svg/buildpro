@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ActionForm } from "@/components/forms";
 import AttendanceRange from "@/components/AttendanceRange";
+import AutoRefresh from "@/components/AutoRefresh";
 import LabourTabs from "@/components/LabourTabs";
 import {
   Card,
@@ -80,6 +81,7 @@ export default async function LabourPage({
         title="Labour & Wages"
         subtitle="Daily attendance by site. Daily-wage workers earn per day; salaried staff earn their full monthly salary for any month with at least one Present or Half day."
       />
+      <AutoRefresh />
       <LabourTabs active="attendance" />
       <FilterBar reset="/labour">
         <Field label="Date" name="date" type="date" defaultValue={date} />
@@ -123,7 +125,7 @@ export default async function LabourPage({
                     <th className="num">Daily wage</th>
                     <th>Status</th>
                     <th className="w-28">OT hours</th>
-                    <th className="num">Wage for the day</th>
+                    <th className="num">Pay for the day</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -177,11 +179,21 @@ export default async function LabourPage({
                           />
                         </td>
                         <td className="num">
-                          {a ? amt(a.wage) : "—"}
-                          {a && w.pay_type === "SALARY" && (
-                            <div className="text-xs text-slate-400">
-                              share of monthly salary
-                            </div>
+                          {!a ? (
+                            "—"
+                          ) : w.pay_type === "SALARY" ? (
+                            <>
+                              {a.status === "A" || !(a.ot_hours > 0)
+                                ? "—"
+                                : amt((a.ot_hours ?? 0) * (w.ot_rate ?? 0))}
+                              <div className="text-xs text-slate-400">
+                                {a.status === "A"
+                                  ? "absent"
+                                  : "OT only · salary is monthly"}
+                              </div>
+                            </>
+                          ) : (
+                            amt(a.wage)
                           )}
                         </td>
                       </tr>

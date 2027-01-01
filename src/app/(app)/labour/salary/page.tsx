@@ -1,4 +1,5 @@
 import Link from "next/link";
+import AutoRefresh from "@/components/AutoRefresh";
 import LabourTabs from "@/components/LabourTabs";
 import { PrintButton } from "@/components/forms";
 import {
@@ -85,6 +86,7 @@ export default async function SalaryPage({
         subtitle={`Salary / wages for ${month}, calculated automatically from attendance. Salaried staff are charged their full monthly salary for every month in which they worked at least one day (Present or Half day), not per day.`}
         actions={<PrintButton label="Print" />}
       />
+      <AutoRefresh />
       <LabourTabs active="salary" />
       <FilterBar reset="/labour/salary">
         <Field label="Month" name="month" type="month" defaultValue={month} />

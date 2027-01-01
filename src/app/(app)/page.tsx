@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
+import AutoRefresh from "@/components/AutoRefresh";
 import { GroupedBars } from "@/components/charts";
 import { COLORS } from "@/lib/colors";
 import {
@@ -122,6 +123,7 @@ export default async function Dashboard({
 
   return (
     <>
+      <AutoRefresh seconds={30} />
       <PageHeader
         title="Dashboard"
         subtitle={`Financial year ${fyLabel(fy)} · amounts exclude GST unless stated`}

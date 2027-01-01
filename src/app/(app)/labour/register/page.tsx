@@ -1,3 +1,4 @@
+import AutoRefresh from "@/components/AutoRefresh";
 import LabourTabs from "@/components/LabourTabs";
 import { PrintButton } from "@/components/forms";
 import {
@@ -89,6 +90,7 @@ export default async function RegisterPage({
         subtitle="Who was present (P), half day (H) or absent (A) on each day. Daily-wage pay follows the days; salaried staff get their fixed monthly salary for any month they worked."
         actions={<PrintButton label="Print" />}
       />
+      <AutoRefresh />
       <LabourTabs active="register" />
       <FilterBar reset="/labour/register">
         <Field label="Month" name="month" type="month" defaultValue={month} />

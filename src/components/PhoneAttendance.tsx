@@ -58,6 +58,32 @@ export default function PhoneAttendance({
   );
   const [state, run, pending] = useActionState(saveAttendance, null);
   const [q, setQ] = useState("");
+  const [sel, setSel] = useState<Set<number>>(new Set());
+  const [bulkOt, setBulkOt] = useState(0);
+  const toggleSel = (id: number) =>
+    setSel((x) => {
+      const n = new Set(x);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const applyBulk = (st: string) => {
+    setStatus((s) => ({
+      ...s,
+      ...Object.fromEntries([...sel].map((id) => [id, st])),
+    }));
+    if (st === "P" || st === "H")
+      setOt((o) => ({
+        ...o,
+        ...Object.fromEntries([...sel].map((id) => [id, bulkOt])),
+      }));
+    else
+      setOt((o) => ({
+        ...o,
+        ...Object.fromEntries([...sel].map((id) => [id, 0])),
+      }));
+    setSel(new Set());
+  };
   const go = (d: string, p: number) =>
     router.push(`/attendance?date=${d}&project=${p}`);
   const marked = workers.filter((w) => status[w.id]).length;
@@ -72,7 +98,7 @@ export default function PhoneAttendance({
         e.preventDefault();
         startTransition(() => run(new FormData(e.currentTarget)));
       }}
-      className="pb-24"
+      className={sel.size > 0 ? "pb-56" : "pb-24"}
     >
       <input type="hidden" name="att_date" value={date} />
       <input type="hidden" name="project_id" value={projectId} />
@@ -134,6 +160,33 @@ export default function PhoneAttendance({
           Mark rest Present
         </button>
       </div>
+      <div className="mb-3 flex items-center gap-2 text-xs">
+        <button
+          type="button"
+          className="rounded-lg bg-white px-3 py-1.5 font-semibold text-slate-700 ring-1 ring-slate-300"
+          onClick={() =>
+            setSel(
+              sel.size === shown.length
+                ? new Set()
+                : new Set(shown.map((w) => w.id)),
+            )
+          }
+        >
+          {sel.size === shown.length && shown.length > 0
+            ? "Unselect all"
+            : "Select all"}
+        </button>
+        <button
+          type="button"
+          className="rounded-lg bg-white px-3 py-1.5 font-semibold text-slate-700 ring-1 ring-slate-300"
+          onClick={() =>
+            setSel(new Set(shown.filter((w) => !status[w.id]).map((w) => w.id)))
+          }
+        >
+          Select unmarked
+        </button>
+        <span className="text-slate-500">{sel.size} selected</span>
+      </div>
       {workers.length > 8 && (
         <input
           value={q}
@@ -158,7 +211,14 @@ export default function PhoneAttendance({
                 value={st === "P" || st === "H" ? ot[w.id] || 0 : 0}
               />
               <div className="mb-2 flex items-baseline justify-between gap-2">
-                <div className="min-w-0">
+                <input
+                  type="checkbox"
+                  checked={sel.has(w.id)}
+                  onChange={() => toggleSel(w.id)}
+                  aria-label={`Select ${w.name}`}
+                  className="mr-2 h-5 w-5 shrink-0 self-center rounded border-slate-300"
+                />
+                <div className="min-w-0 flex-1">
                   <div className="truncate font-semibold text-slate-900">
                     {w.name}
                   </div>
@@ -236,6 +296,65 @@ export default function PhoneAttendance({
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 p-3 backdrop-blur">
         <div className="mx-auto max-w-2xl">
+          {sel.size > 0 && (
+            <div className="mb-2 rounded-xl bg-slate-900 p-2.5 text-white">
+              <div className="mb-2 flex items-center justify-between text-xs">
+                <span className="font-semibold">
+                  {sel.size} selected - mark all as:
+                </span>
+                <span className="flex items-center gap-2">
+                  OT
+                  <button
+                    type="button"
+                    aria-label="Less bulk overtime"
+                    className="rounded-full bg-slate-700 p-1"
+                    onClick={() => setBulkOt((v) => Math.max(0, v - 0.5))}
+                  >
+                    <Minus className="h-3.5 w-3.5" />
+                  </button>
+                  <b className="w-6 text-center tabular-nums">{bulkOt}</b>
+                  <button
+                    type="button"
+                    aria-label="More bulk overtime"
+                    className="rounded-full bg-slate-700 p-1"
+                    onClick={() => setBulkOt((v) => Math.min(16, v + 0.5))}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                </span>
+              </div>
+              <div className="grid grid-cols-4 gap-2">
+                <button
+                  type="button"
+                  onClick={() => applyBulk("P")}
+                  className="rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold"
+                >
+                  Present
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyBulk("H")}
+                  className="rounded-lg bg-amber-500 py-2.5 text-sm font-semibold"
+                >
+                  Half
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyBulk("A")}
+                  className="rounded-lg bg-red-600 py-2.5 text-sm font-semibold"
+                >
+                  Absent
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyBulk("")}
+                  className="rounded-lg bg-slate-600 py-2.5 text-sm font-semibold"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          )}
           {state?.error && (
             <div className="alert-error mb-2" role="alert">
               {state.error}
